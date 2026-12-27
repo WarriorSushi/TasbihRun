@@ -28,6 +28,8 @@ import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
 import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
 import com.tasbihrun.dhikr.domain.RobePalette
+import com.tasbihrun.dhikr.domain.RunEnvironmentChoice
+import com.tasbihrun.dhikr.domain.RunWeatherMood
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
 import com.tasbihrun.dhikr.domain.SanctuaryItemType
 import com.tasbihrun.dhikr.domain.TravelerSilhouette
@@ -36,6 +38,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -44,6 +47,7 @@ import kotlin.math.sin
 
 enum class FilamentSceneMode {
     COURTYARD_PREVIEW,
+    ONBOARDING_STAGE,
     ACTIVE_RUN,
     PERSONAL_SANCTUARY
 }
@@ -73,6 +77,22 @@ class FilamentSceneController(
         private const val FIRST_GLOBE_Z = -6.8f
         private const val GLOBE_SPACING_Z = 13.5f
         private const val VISIBLE_WORLD_GLOBES = 3
+
+        // 12 Curated Chahar-Bagh Oasis Courtyard Garden Plots (symmetrical around the 4 water channels!)
+        val OASIS_12_PLOTS = arrayOf(
+            floatArrayOf(-4.2f, -4.4f), // 0: Inner NW
+            floatArrayOf( 4.2f, -4.4f), // 1: Inner NE
+            floatArrayOf(-7.6f, -4.4f), // 2: Outer NW
+            floatArrayOf( 7.6f, -4.4f), // 3: Outer NE
+            floatArrayOf(-4.2f,  4.2f), // 4: Inner SW
+            floatArrayOf( 4.2f,  4.2f), // 5: Inner SE
+            floatArrayOf(-7.6f,  4.2f), // 6: Outer SW
+            floatArrayOf( 7.6f,  4.2f), // 7: Outer SE
+            floatArrayOf(-3.2f, -8.8f), // 8: North Terrace Left
+            floatArrayOf( 3.2f, -8.8f), // 9: North Terrace Right
+            floatArrayOf(-8.8f,  0.0f), // 10: West Promenade
+            floatArrayOf( 8.8f,  0.0f)  // 11: East Promenade
+        )
 
         init {
             Utils.init()
@@ -194,14 +214,24 @@ class FilamentSceneController(
     private var showEnglishMeaning = false
     private var currentSilhouette = TravelerSilhouette.MALE_CLOAKED
     private var currentPalette = RobePalette.INDIGO_TWILIGHT
+    private var preferredEnvironment = RunEnvironmentChoice.AUTO_JOURNEY
+    private var weatherMood = RunWeatherMood.DYNAMIC_DAWN
+    private var hoveringCardScale = 1.08f
+    private var isDarkCardTheme = false
+    private var onboardingStep = 0
+    private var onboardingAutoJumpTimer = 0f
     private var appliedPalette: RobePalette? = null
     private var appliedSilhouette: TravelerSilhouette? = null
 
     private var plantedItems: List<PlantedSanctuaryItem> = emptyList()
     private var sanctuaryAtmosphere: SanctuaryAtmosphere = SanctuaryAtmosphere.GOLDEN_DAWN
     private var orbitYawRad = 0.24f
-    private var orbitPitchRad = 0.38f
-    private var orbitDistance = 15.2f
+    private var targetOrbitYawRad: Float? = null
+    private var orbitPitchRad = 0.42f
+    private var orbitDistance = 15.6f
+    private var growingOasisSlot = -1
+    private var oasisGrowTimer = 99f
+    private val oasisGrowDuration = 1.40f
 
     private val tmpMat = FloatArray(16)
     private val tmpMat2 = FloatArray(16)
@@ -423,9 +453,34 @@ class FilamentSceneController(
     fun setSceneMode(mode: FilamentSceneMode) {
         if (sceneMode == mode) return
         sceneMode = mode
-        if (mode == FilamentSceneMode.ACTIVE_RUN) {
+        if (mode == FilamentSceneMode.ACTIVE_RUN || mode == FilamentSceneMode.ONBOARDING_STAGE) {
             resetRunnerTrack()
         }
+    }
+
+    fun setOnboardingStageStep(step: Int) {
+        if (onboardingStep != step) {
+            onboardingStep = step
+            if (step == 3) {
+                resetRunnerTrack()
+                onboardingAutoJumpTimer = 0.9f
+            }
+        }
+    }
+
+    /**
+     * Smoothly swings the 3D Oasis camera to frame [slotIndex] and triggers a live 3D sapling-to-full-grown
+     * elastic sprout animation with a golden bloom burst at its roots!
+     */
+    fun triggerOasisSlotGrowAnimation(slotIndex: Int) {
+        val cleanSlot = slotIndex.coerceIn(0, OASIS_12_PLOTS.lastIndex)
+        growingOasisSlot = cleanSlot
+        oasisGrowTimer = 0f
+        val coords = OASIS_12_PLOTS[cleanSlot]
+        waterAndMotes.triggerCollectBurst(coords[0], 0.35f, coords[1])
+        // Swing camera gently so the newly planted plot is clearly visible in the upper 3D viewport!
+        val desiredYaw = atan2(coords[0] * 0.45f, 14.0f)
+        targetOrbitYawRad = desiredYaw
     }
 
     fun resetRunnerTrack() {
@@ -452,7 +507,7 @@ class FilamentSceneController(
     }
 
     fun shiftLane(delta: Int) {
-        if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
         manualLaneIndex = (manualLaneIndex + delta).coerceIn(-1, 1)
         laneOverrideTimer = 2.6f
     }
@@ -481,16 +536,28 @@ class FilamentSceneController(
         silhouette: TravelerSilhouette,
         palette: RobePalette,
         script: MedallionScript,
-        showMeaning: Boolean
+        showMeaning: Boolean,
+        environment: RunEnvironmentChoice = preferredEnvironment,
+        weather: RunWeatherMood = weatherMood,
+        cardScale: Float = hoveringCardScale,
+        isDarkCard: Boolean = isDarkCardTheme
     ) {
-        val scriptChanged = (script != currentScript || showMeaning != showEnglishMeaning)
+        val texChanged = (script != currentScript || showMeaning != showEnglishMeaning || isDarkCard != isDarkCardTheme)
+        val scaleChanged = abs(cardScale - hoveringCardScale) > 0.005f
         currentSilhouette = silhouette
         currentPalette = palette
         currentScript = script
         showEnglishMeaning = showMeaning
+        preferredEnvironment = environment
+        weatherMood = weather
+        hoveringCardScale = cardScale.coerceIn(0.85f, 1.45f)
+        isDarkCardTheme = isDarkCard
 
-        if (scriptChanged) {
+        if (texChanged) {
             refreshMedallionTextures()
+        }
+        if (scaleChanged || texChanged) {
+            applyHoveringCardScaleToAll()
         }
     }
 
@@ -507,18 +574,17 @@ class FilamentSceneController(
      * pushing the bead fast immediately accelerates the runner forward toward the upcoming golden globe!
      */
     fun onBeadDragMotion(dragFraction: Float, velocityNorm: Float) {
-        if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
         activeDragBoostSpeed = (2.8f + velocityNorm.coerceIn(0f, 1f) * 8.5f) * dragFraction.coerceIn(0.15f, 1f)
         dragBoostDecayTimer = 0.22f
     }
 
     /**
      * Triggered when the user flicks/slides/taps the tasbih bead upward!
-     * [flickSpeedFactor] in 0..1 maps slow gentle slide -> serene jog (~8.0 m/s)
-     * and fast flick -> athletic full-stride sprint (~17.5–21.5 m/s) toward the world-anchored golden globe!
      */
     fun triggerBeadLeap(flickSpeedFactor: Float = 0.55f) {
-        if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
+        onboardingAutoJumpTimer = 3.2f
         val speedNorm = flickSpeedFactor.coerceIn(0.08f, 1.0f)
 
         // Rapid back-to-back flicks build exhilarating sprint momentum!
@@ -545,6 +611,7 @@ class FilamentSceneController(
 
     fun onSanctuaryOrbitDrag(dxPx: Float, dyPx: Float) {
         if (sceneMode != FilamentSceneMode.PERSONAL_SANCTUARY) return
+        targetOrbitYawRad = null
         orbitYawRad -= dxPx * 0.0055f
         orbitPitchRad = (orbitPitchRad + dyPx * 0.0042f).coerceIn(0.16f, 0.92f)
     }
@@ -559,12 +626,21 @@ class FilamentSceneController(
     private fun refreshMedallionTextures() {
         for (vis in worldGlobeVisuals) {
             vis?.let {
-                medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
+                medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning, isDarkCardTheme)
+                medallionRenderer.applyHoveringCardScale(it, hoveringCardScale)
             }
         }
         burstMedallionVisual?.let {
-            medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
+            medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning, isDarkCardTheme)
+            medallionRenderer.applyHoveringCardScale(it, hoveringCardScale)
         }
+    }
+
+    private fun applyHoveringCardScaleToAll() {
+        for (vis in worldGlobeVisuals) {
+            vis?.let { medallionRenderer.applyHoveringCardScale(it, hoveringCardScale) }
+        }
+        burstMedallionVisual?.let { medallionRenderer.applyHoveringCardScale(it, hoveringCardScale) }
     }
 
     fun resume() {
@@ -616,44 +692,67 @@ class FilamentSceneController(
     private fun stepSimulation(dt: Float) {
         when (sceneMode) {
             FilamentSceneMode.COURTYARD_PREVIEW -> stepCourtyardPreview(dt)
+            FilamentSceneMode.ONBOARDING_STAGE -> stepOnboardingStage(dt)
             FilamentSceneMode.ACTIVE_RUN -> stepActiveRun(dt)
             FilamentSceneMode.PERSONAL_SANCTUARY -> stepPersonalSanctuary(dt)
         }
+    }
+
+    private fun resolveEffectiveSkyProgress(baseProgress: Float): Float =
+        (weatherMood.fixedSkyProgress ?: baseProgress).coerceIn(0f, 1f)
+
+    private fun resolveWeatherMist(baseMist: Float): Float {
+        val weatherExtra = when (weatherMood) {
+            RunWeatherMood.GENTLE_RAIN -> 0.24f
+            RunWeatherMood.CRISP_WINTER -> 0.18f
+            else -> 0f
+        }
+        return max(baseMist, weatherExtra).coerceIn(0f, 1f)
     }
 
     private fun stepCourtyardPreview(dt: Float) {
         hideSanctuaryOnlyEntities()
         hideMedallionsOnly()
 
+        val previewZone = preferredEnvironment.fixedZone ?: WorldZone.ZONE_1_TWILIGHT_COURTYARD
+        val defaultSky = when (previewZone) {
+            WorldZone.ZONE_1_TWILIGHT_COURTYARD -> 0.08f
+            WorldZone.ZONE_3_DESERT_BRIDGE -> 0.36f
+            WorldZone.ZONE_2_GARDEN_CLOISTER -> 0.62f
+            WorldZone.ZONE_4_DAWN_OASIS -> 0.90f
+        }
+        val skyProg = weatherMood.fixedSkyProgress ?: defaultSky
+
         runnerZ -= 1.85f * dt
         skyAndLighting.applyAtmosphere(
-            worldProgress = 0.08f,
-            mistFactor = 0.0f,
+            worldProgress = skyProg,
+            mistFactor = resolveWeatherMist(0f),
             view = view,
             runnerZ = runnerZ
         )
         livingSky.update(
             timeSec = elapsedTimeSec,
             runnerZ = runnerZ,
-            worldProgress = 0.08f,
-            isSanctuary = false
+            worldProgress = skyProg,
+            isSanctuary = false,
+            weatherMood = weatherMood
         )
-        layoutTrackBays(baseProgress = 0.06f, fixedZoneOnly = WorldZone.ZONE_1_TWILIGHT_COURTYARD)
+        layoutTrackBays(baseProgress = skyProg, fixedZoneOnly = previewZone)
         waterAndMotes.updateBayWaterAndEffects(
             timeSec = elapsedTimeSec,
             dt = dt,
             runnerZ = runnerZ,
-            worldProgress = 0.06f,
+            worldProgress = skyProg,
             waterBayCentersZ = waterBayCentersZ,
             waterBayIsOasis = waterBayIsOasis,
             waterBayCount = waterBayCount,
-            showDovesInSky = false
+            showDovesInSky = true
         )
         waterAndMotes.updateLanternHalos(
             timeSec = elapsedTimeSec,
             runnerZ = runnerZ,
-            worldProgress = 0.06f,
-            showHalos = true
+            worldProgress = skyProg,
+            showHalos = (previewZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD)
         )
 
         val gentleWeaveX = sin(elapsedTimeSec * 0.42f) * 0.16f
@@ -670,13 +769,135 @@ class FilamentSceneController(
 
         val swayX = sin(elapsedTimeSec * 0.30f) * 0.24f
         camera.lookAt(
-            swayX.toDouble(), 1.90, (runnerZ + 5.2f).toDouble(),
-            (gentleWeaveX * 0.4f).toDouble(), -1.45, (runnerZ - 4.0f).toDouble(),
+            swayX.toDouble(), 1.95, (runnerZ + 5.2f).toDouble(),
+            (gentleWeaveX * 0.4f).toDouble(), -1.35, (runnerZ - 4.0f).toDouble(),
             0.0, 1.0, 0.0
         )
     }
 
+    /**
+     * Live 3D Onboarding Stage: renders real 3D environments, real 3D weather animations,
+     * live 3D hovering card resizing, and real 3D mocap running & high-jumping into golden globes
+     * cleanly framed in the upper half of the screen above the bottom onboarding sheet!
+     */
+    private fun stepOnboardingStage(dt: Float) {
+        if (onboardingStep == 3) {
+            // Step 3: Real 3D Mocap Running & High-Jump Tutorial!
+            onboardingAutoJumpTimer -= dt
+            if (onboardingAutoJumpTimer <= 0f && committedTargetGlobeIdx < nextUncollectedGlobeIdx) {
+                triggerBeadLeap(0.75f)
+                onboardingAutoJumpTimer = 2.6f
+            }
+            stepActiveRunInternal(dt, lookYOverride = 0.65f, camYOverride = 3.65f)
+            return
+        }
+
+        hideSanctuaryOnlyEntities()
+
+        val previewZone = preferredEnvironment.fixedZone ?: WorldZone.ZONE_1_TWILIGHT_COURTYARD
+        val defaultSky = when (previewZone) {
+            WorldZone.ZONE_1_TWILIGHT_COURTYARD -> 0.08f
+            WorldZone.ZONE_3_DESERT_BRIDGE -> 0.36f
+            WorldZone.ZONE_2_GARDEN_CLOISTER -> 0.62f
+            WorldZone.ZONE_4_DAWN_OASIS -> 0.90f
+        }
+        val skyProg = weatherMood.fixedSkyProgress ?: defaultSky
+
+        runnerZ -= 1.65f * dt
+        skyAndLighting.applyAtmosphere(
+            worldProgress = skyProg,
+            mistFactor = resolveWeatherMist(0f),
+            view = view,
+            runnerZ = runnerZ
+        )
+        livingSky.update(
+            timeSec = elapsedTimeSec,
+            runnerZ = runnerZ,
+            worldProgress = skyProg,
+            isSanctuary = false,
+            weatherMood = weatherMood
+        )
+        layoutTrackBays(baseProgress = skyProg, fixedZoneOnly = previewZone)
+        waterAndMotes.updateBayWaterAndEffects(
+            timeSec = elapsedTimeSec,
+            dt = dt,
+            runnerZ = runnerZ,
+            worldProgress = skyProg,
+            waterBayCentersZ = waterBayCentersZ,
+            waterBayIsOasis = waterBayIsOasis,
+            waterBayCount = waterBayCount,
+            showDovesInSky = true
+        )
+        waterAndMotes.updateLanternHalos(
+            timeSec = elapsedTimeSec,
+            runnerZ = runnerZ,
+            worldProgress = skyProg,
+            showHalos = (previewZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD)
+        )
+
+        updateTravelerInScene(
+            dt = dt,
+            posX = 0f,
+            posY = 0f,
+            posZ = runnerZ - 1.6f,
+            yawDeg = 0f,
+            rollDeg = 0f,
+            isMoving = true,
+            inLeap = false
+        )
+
+        if (onboardingStep == 2) {
+            // Step 2: Show a real 3D Golden Globe + Thin Golden Stem + Live-Scaling Hovering Word Card!
+            val gz = runnerZ - 7.0f
+            val gy = 1.68f + sin(elapsedTimeSec * 2.0f) * 0.04f
+            globeMeshPool?.let { gPool ->
+                if (gPool.instances.isNotEmpty()) {
+                    if (!gPool.inScene[0]) {
+                        scene.addEntities(gPool.instances[0].entities)
+                        gPool.inScene[0] = true
+                    }
+                    setEntityTransform(gPool.instances[0].root, 0f, gy, gz, (elapsedTimeSec * 40f) % 360f, 1f)
+                    for (k in 1 until gPool.instances.size) {
+                        if (gPool.inScene[k]) {
+                            scene.removeEntities(gPool.instances[k].entities)
+                            gPool.inScene[k] = false
+                        }
+                    }
+                }
+            }
+            worldGlobeVisuals[0]?.let { vis ->
+                ensureVisualInScene(vis, true)
+                medallionRenderer.applyHoveringCardScale(vis, hoveringCardScale)
+                setEntityTransform(vis.rootEntity, 0f, gy, gz, 0f, 1.0f)
+                vis.frontMatInstance.setParameter("opacity", 1.0f)
+                vis.stemMatInstance.setParameter("opacity", 1.0f)
+                vis.haloMatInstance.setParameter("intensity", 0.85f)
+            }
+            for (k in 1 until VISIBLE_WORLD_GLOBES) {
+                worldGlobeVisuals[k]?.let { ensureVisualInScene(it, false) }
+            }
+            camera.setProjection(51.0, viewportAspect, 0.15, 220.0, Camera.Fov.VERTICAL)
+            camera.lookAt(
+                0.0, 3.55, (runnerZ + 6.4f).toDouble(),
+                0.0, 0.35, (runnerZ - 10.0f).toDouble(),
+                0.0, 1.0, 0.0
+            )
+        } else {
+            hideMedallionsOnly()
+            camera.setProjection(50.0, viewportAspect, 0.15, 220.0, Camera.Fov.VERTICAL)
+            camera.lookAt(
+                0.0, 2.25, (runnerZ + 4.8f).toDouble(),
+                0.0, -0.65, (runnerZ - 5.0f).toDouble(),
+                0.0, 1.0, 0.0
+            )
+        }
+    }
+
     private fun stepActiveRun(dt: Float) {
+        stepActiveRunInternal(dt, lookYOverride = null, camYOverride = null)
+    }
+
+    private fun stepActiveRunInternal(dt: Float, lookYOverride: Float?, camYOverride: Float?) {
         hideSanctuaryBaseOnly()
 
         collectFlash = max(0f, collectFlash - dt * 2.4f)
@@ -769,14 +990,24 @@ class FilamentSceneController(
             runnerBankDeg += ((-lateralVel * 5.0f).coerceIn(-11f, 11f) - runnerBankDeg) * min(1f, dt * 9f)
         }
 
-        // 2. Dynamic Atmosphere & Lighting anchored at the active world globe ahead
+        // 2. Dynamic Atmosphere, Chosen Environment & Animated Weather
         val currentFocusIdx = nextUncollectedGlobeIdx
         val focusGlobeX = globeWorldX(currentFocusIdx)
         val focusGlobeZ = globeWorldZ(currentFocusIdx)
+        val fixedZone = preferredEnvironment.fixedZone
+        val zoneDefaultProg = when (fixedZone) {
+            WorldZone.ZONE_1_TWILIGHT_COURTYARD -> 0.08f
+            WorldZone.ZONE_3_DESERT_BRIDGE -> 0.36f
+            WorldZone.ZONE_2_GARDEN_CLOISTER -> 0.62f
+            WorldZone.ZONE_4_DAWN_OASIS -> 0.90f
+            null -> worldProgress
+        }
+        val effectiveSkyProg = resolveEffectiveSkyProgress(zoneDefaultProg)
+        val effectiveMist = resolveWeatherMist(mistFactor)
 
         skyAndLighting.applyAtmosphere(
-            worldProgress = worldProgress,
-            mistFactor = mistFactor,
+            worldProgress = effectiveSkyProg,
+            mistFactor = effectiveMist,
             view = view,
             runnerZ = runnerZ,
             medallionX = focusGlobeX,
@@ -786,18 +1017,19 @@ class FilamentSceneController(
         livingSky.update(
             timeSec = elapsedTimeSec,
             runnerZ = runnerZ,
-            worldProgress = worldProgress,
-            isSanctuary = false
+            worldProgress = effectiveSkyProg,
+            isSanctuary = false,
+            weatherMood = weatherMood
         )
 
         // 3. Multi-Biome Track Architecture + Per-Bay Calm Liquid-Glass Water (vanishes cleanly in Desert & Meadow!)
-        val activeZone = WorldZone.forProgress(worldProgress)
-        layoutTrackBays(baseProgress = worldProgress, fixedZoneOnly = null)
+        val activeZone = fixedZone ?: WorldZone.forProgress(worldProgress)
+        layoutTrackBays(baseProgress = worldProgress, fixedZoneOnly = fixedZone)
         waterAndMotes.updateBayWaterAndEffects(
             timeSec = elapsedTimeSec,
             dt = dt,
             runnerZ = runnerZ,
-            worldProgress = worldProgress,
+            worldProgress = effectiveSkyProg,
             waterBayCentersZ = waterBayCentersZ,
             waterBayIsOasis = waterBayIsOasis,
             waterBayCount = waterBayCount,
@@ -806,10 +1038,14 @@ class FilamentSceneController(
         waterAndMotes.updateLanternHalos(
             timeSec = elapsedTimeSec,
             runnerZ = runnerZ,
-            worldProgress = worldProgress,
+            worldProgress = effectiveSkyProg,
             showHalos = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD)
         )
-        layoutGardenSproutsInRun()
+        if (fixedZone == WorldZone.ZONE_3_DESERT_BRIDGE) {
+            hideAllSanctuaryProps()
+        } else {
+            layoutGardenSproutsInRun()
+        }
 
         // 4. Faceless Modest Wayfarer with speed-proportional Walk / Jog / Sprint mocap cadence!
         updateTravelerInScene(
@@ -830,9 +1066,9 @@ class FilamentSceneController(
         smoothedCamX += (runnerX * 0.14f - smoothedCamX) * min(1f, dt * 4.0f)
         camera.setProjection(51.0, viewportAspect, 0.15, 220.0, Camera.Fov.VERTICAL)
 
-        val camY = 3.74f
+        val camY = camYOverride ?: 3.74f
         val camZ = runnerZ + 9.8f
-        val lookY = 2.22f
+        val lookY = lookYOverride ?: 2.22f
         val lookZ = runnerZ - 14.0f
         camera.lookAt(
             smoothedCamX.toDouble(), camY.toDouble(), camZ.toDouble(),
@@ -889,19 +1125,25 @@ class FilamentSceneController(
             inLeap = false
         )
 
-        layoutSanctuaryPlantedItems()
+        layoutSanctuaryPlantedItems(dt)
         waterAndMotes.updateSanctuaryWater(elapsedTimeSec, dt, atmProgress)
         waterAndMotes.updateLanternHalos(elapsedTimeSec, 0f, atmProgress, showHalos = false)
 
-        val autoDriftYaw = orbitYawRad + sin(elapsedTimeSec * 0.18f) * 0.04f
+        targetOrbitYawRad?.let { targetYaw ->
+            val diff = targetYaw - orbitYawRad
+            orbitYawRad += diff * min(1f, dt * 5.0f)
+            if (abs(diff) < 0.01f) targetOrbitYawRad = null
+        }
+
+        val autoDriftYaw = orbitYawRad + sin(elapsedTimeSec * 0.18f) * 0.03f
         val horizDist = orbitDistance * cos(orbitPitchRad)
         val camX = sin(autoDriftYaw) * horizDist
         val camZ = cos(autoDriftYaw) * horizDist
-        val camY = 1.4f + sin(orbitPitchRad) * orbitDistance
+        val camY = 1.6f + sin(orbitPitchRad) * orbitDistance
 
         camera.lookAt(
             camX.toDouble(), camY.toDouble(), camZ.toDouble(),
-            0.0, 1.45, -2.0,
+            0.0, 1.05, -2.2,
             0.0, 1.0, 0.0
         )
     }
@@ -1046,34 +1288,22 @@ class FilamentSceneController(
         }
     }
 
-    private fun layoutSanctuaryPlantedItems() {
-        val usedByType = mutableMapOf<SanctuaryItemType, Int>()
-        val oasisSlots = arrayOf(
-            floatArrayOf(-4.2f, -3.0f), floatArrayOf(4.2f, -3.0f),
-            floatArrayOf(-4.2f, -7.2f), floatArrayOf(4.2f, -7.2f),
-            floatArrayOf(-4.2f,  1.5f), floatArrayOf(4.2f,  1.5f),
-            floatArrayOf(-7.6f, -5.0f), floatArrayOf(7.6f, -5.0f),
-            floatArrayOf(-7.6f, -0.5f), floatArrayOf(7.6f, -0.5f),
-            floatArrayOf(-6.2f, -9.2f), floatArrayOf(6.2f, -9.2f),
-            floatArrayOf(-6.2f,  4.5f), floatArrayOf(6.2f,  4.5f),
-            floatArrayOf(-2.8f, -9.5f), floatArrayOf(2.8f, -9.5f),
-            floatArrayOf(-9.5f, -3.0f), floatArrayOf(9.5f, -3.0f)
-        )
-
-        val starterItems = listOf(
-            SanctuaryItemType.DATE_PALM to 6,
-            SanctuaryItemType.DATE_PALM to 7,
-            SanctuaryItemType.BRASS_LANTERN to 4,
-            SanctuaryItemType.BRASS_LANTERN to 5
-        )
-        val userItems = plantedItems.mapIndexed { idx, item ->
-            val slot = item.slotIndex.coerceAtLeast(0).let { if (it < oasisSlots.size) it else idx % oasisSlots.size }
-            item.itemType to slot
+    private fun layoutSanctuaryPlantedItems(dt: Float) {
+        if (oasisGrowTimer < oasisGrowDuration) {
+            oasisGrowTimer += dt
+        } else {
+            growingOasisSlot = -1
         }
-        val itemsToDisplay: List<Pair<SanctuaryItemType, Int>> = starterItems + userItems
+
+        val usedByType = mutableMapOf<SanctuaryItemType, Int>()
+        val itemsBySlot = LinkedHashMap<Int, SanctuaryItemType>()
+        for (item in plantedItems) {
+            val slot = ((item.slotIndex % OASIS_12_PLOTS.size) + OASIS_12_PLOTS.size) % OASIS_12_PLOTS.size
+            itemsBySlot[slot] = item.itemType
+        }
 
         val swayDeg = sin(elapsedTimeSec * 1.1f) * 1.6f
-        for ((type, rawSlotIdx) in itemsToDisplay) {
+        for ((slotIdx, type) in itemsBySlot) {
             val pool = sanctuaryPropPools[type] ?: continue
             val used = usedByType.getOrDefault(type, 0)
             if (used >= pool.instances.size) continue
@@ -1084,9 +1314,18 @@ class FilamentSceneController(
                 scene.addEntities(inst.entities)
                 pool.inScene[used] = true
             }
-            val coords = oasisSlots[rawSlotIdx % oasisSlots.size]
-            val rotY = (rawSlotIdx * 47f) + swayDeg
-            setEntityTransform(inst.root, coords[0], 0f, coords[1], rotY, 1.0f)
+            val coords = OASIS_12_PLOTS[slotIdx]
+            val rotY = (slotIdx * 47f) + swayDeg
+
+            // Smooth sapling-to-full-tree 3D sprout animation when newly planted!
+            val growScale = if (slotIdx == growingOasisSlot && oasisGrowTimer < oasisGrowDuration) {
+                val t = (oasisGrowTimer / oasisGrowDuration).coerceIn(0f, 1f)
+                val springCurve = 1f - (1f - t) * (1f - t) * cos(t * PI.toFloat() * 1.45f)
+                (0.05f + 0.95f * springCurve).coerceIn(0.05f, 1.14f)
+            } else {
+                1.0f
+            }
+            setEntityTransform(inst.root, coords[0], 0f, coords[1], rotY, growScale)
         }
 
         for ((type, pool) in sanctuaryPropPools) {

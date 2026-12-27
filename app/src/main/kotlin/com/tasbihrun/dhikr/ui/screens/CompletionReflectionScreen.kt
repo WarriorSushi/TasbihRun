@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,22 +53,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tasbihrun.dhikr.domain.RunCompletionSummary
-import com.tasbihrun.dhikr.ui.theme.AlabasterBg
-import com.tasbihrun.dhikr.ui.theme.AmberGold
-import com.tasbihrun.dhikr.ui.theme.AmberSoft
-import com.tasbihrun.dhikr.ui.theme.EmeraldBorder
-import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
-import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
-import com.tasbihrun.dhikr.ui.theme.InkPrimary
-import com.tasbihrun.dhikr.ui.theme.InkSecondary
-import com.tasbihrun.dhikr.ui.theme.PureCardWhite
-import com.tasbihrun.dhikr.ui.theme.StoneBorder
-import com.tasbihrun.dhikr.ui.theme.StoneDivider
-import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 
-/**
- * Clean, Solid, Warm-Alabaster Completion Reflection Card.
- */
 @Composable
 fun CompletionReflectionScreen(
     summary: RunCompletionSummary,
@@ -79,6 +64,7 @@ fun CompletionReflectionScreen(
     onReturnHome: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
     val animatedCount = remember { Animatable(0f) }
     val cardReveal = remember { Animatable(0f) }
     LaunchedEffect(summary.totalAdhkar) {
@@ -89,7 +75,7 @@ fun CompletionReflectionScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x880B101B))
+            .background(c.modalScrim)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(20.dp),
@@ -97,9 +83,9 @@ fun CompletionReflectionScreen(
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = PureCardWhite,
+            color = c.cardElevated,
             shadowElevation = 14.dp,
-            border = BorderStroke(1.dp, StoneBorder),
+            border = BorderStroke(1.dp, c.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(cardReveal.value)
@@ -116,13 +102,13 @@ fun CompletionReflectionScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(AmberSoft),
+                        .background(c.amberSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = AmberGold,
+                        tint = c.amberGold,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -130,7 +116,7 @@ fun CompletionReflectionScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "TAQABBALALLAH",
-                    color = EmeraldBrand,
+                    color = c.emeraldBrand,
                     fontSize = 11.sp,
                     letterSpacing = 1.8.sp,
                     fontWeight = FontWeight.Bold
@@ -138,14 +124,14 @@ fun CompletionReflectionScreen(
                 Text(
                     text = "Session Complete",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = InkPrimary,
+                    color = c.inkPrimary,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
                     text = summary.mode.title,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = InkSecondary
+                    color = c.inkSecondary
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -170,8 +156,8 @@ fun CompletionReflectionScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = AlabasterBg,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -187,20 +173,20 @@ fun CompletionReflectionScreen(
                                     Column {
                                         Text(
                                             text = phrase.displayTitle,
-                                            color = InkPrimary,
+                                            color = c.inkPrimary,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp
                                         )
                                         Text(
                                             text = phrase.arabic,
-                                            color = InkSecondary,
+                                            color = c.inkSecondary,
                                             fontFamily = FontFamily.Serif,
                                             fontSize = 13.5.sp
                                         )
                                     }
                                     Text(
                                         text = "${count}×",
-                                        color = EmeraldBrand,
+                                        color = c.emeraldBrand,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 16.sp
                                     )
@@ -214,8 +200,8 @@ fun CompletionReflectionScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = EmeraldSoft,
-                        border = BorderStroke(1.dp, EmeraldBorder),
+                        color = c.emeraldSoft,
+                        border = BorderStroke(1.dp, c.emeraldBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -225,27 +211,27 @@ fun CompletionReflectionScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Park,
                                 contentDescription = null,
-                                tint = EmeraldBrand,
+                                tint = c.emeraldBrand,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "PLANTED IN MY OASIS",
+                                    text = "GROWN IN MY OASIS (+1 SEED)",
                                     fontSize = 10.sp,
                                     letterSpacing = 1.2.sp,
-                                    color = EmeraldBrand,
+                                    color = c.emeraldBrand,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = item.label,
-                                    color = InkPrimary,
+                                    color = c.inkPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = item.description,
-                                    color = InkSecondary,
+                                    text = "Open My Oasis to watch it bloom or rearrange your garden!",
+                                    color = c.inkSecondary,
                                     fontSize = 12.sp
                                 )
                             }
@@ -254,21 +240,21 @@ fun CompletionReflectionScreen(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = StoneDivider)
+                HorizontalDivider(color = c.divider)
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = summary.hadithReminder.textEnglish,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
-                    color = InkPrimary,
+                    color = c.inkPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "— ${summary.hadithReminder.attribution}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = AmberGold,
+                    color = c.amberGold,
                     fontWeight = FontWeight.Bold
                 )
 
@@ -277,8 +263,8 @@ fun CompletionReflectionScreen(
                 Button(
                     onClick = onVisitSanctuary,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldBrand,
-                        contentColor = Color.White
+                        containerColor = c.emeraldBrand,
+                        contentColor = c.onEmerald
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -287,7 +273,7 @@ fun CompletionReflectionScreen(
                 ) {
                     Icon(Icons.Rounded.Spa, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Visit My Oasis", fontWeight = FontWeight.Bold)
+                    Text("Visit & Place in My Oasis", fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -298,28 +284,28 @@ fun CompletionReflectionScreen(
                 ) {
                     OutlinedButton(
                         onClick = onRunAgain,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        border = BorderStroke(1.dp, c.border),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(46.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = EmeraldBrand, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = c.emeraldBrand, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Run Again", color = InkPrimary)
+                        Text("Run Again", color = c.inkPrimary, fontWeight = FontWeight.SemiBold)
                     }
 
                     OutlinedButton(
                         onClick = onReturnHome,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        border = BorderStroke(1.dp, c.border),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(46.dp)
                     ) {
-                        Icon(Icons.Rounded.Home, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Home, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Home", color = InkPrimary)
+                        Text("Home", color = c.inkPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -328,13 +314,13 @@ fun CompletionReflectionScreen(
                     Icon(
                         Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
-                        tint = AmberGold,
+                        tint = c.amberGold,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Ad-free forever · Buy the maker a coffee",
-                        color = InkSecondary,
+                        text = "Ad-free forever · Support or remember Syed Irfan in dua",
+                        color = c.inkSecondary,
                         fontSize = 11.5.sp
                     )
                 }
@@ -349,21 +335,22 @@ private fun ReflectionMetricTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = StoneSurfaceSubtle,
+        color = c.surfaceSubtle,
         modifier = modifier
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
         ) {
-            Text(text = label, fontSize = 10.sp, letterSpacing = 1.0.sp, color = InkSecondary, fontWeight = FontWeight.SemiBold)
+            Text(text = label, fontSize = 10.sp, letterSpacing = 1.0.sp, color = c.inkSecondary, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
-                color = InkPrimary,
+                color = c.inkPrimary,
                 fontWeight = FontWeight.Bold
             )
         }

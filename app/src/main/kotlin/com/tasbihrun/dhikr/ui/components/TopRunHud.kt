@@ -58,39 +58,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tasbihrun.dhikr.domain.ActiveRunSnapshot
 import com.tasbihrun.dhikr.domain.MedallionScript
-import com.tasbihrun.dhikr.domain.WorldZone
-import com.tasbihrun.dhikr.ui.theme.AmberBorder
-import com.tasbihrun.dhikr.ui.theme.AmberGold
-import com.tasbihrun.dhikr.ui.theme.AmberSoft
-import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
-import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
-import com.tasbihrun.dhikr.ui.theme.InkPrimary
-import com.tasbihrun.dhikr.ui.theme.InkSecondary
-import com.tasbihrun.dhikr.ui.theme.PureCardWhite
-import com.tasbihrun.dhikr.ui.theme.StoneBorder
-import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 import kotlinx.coroutines.delay
 
 /**
- * Clean, Minimal, Solid Gameplay HUD:
- * - Zero cluttered filigree lines or stacked floating badges!
- * - Because the crisp hovering card connected to each 3D golden globe already displays the
- *   Arabic & English phrase right in front of the runner, the top bar stays calm, solid, and effortless:
- *   [Solid Home Circle]  —  [Solid Warm-White Counter Pill + Progress Bar]  —  [Hadith] [Pause]
+ * Clean, High-Contrast Gameplay HUD (Light & Dark Mode + Live UI Scale):
+ * - Top Central Card gives 100% full width to the Dhikr phrase & English meaning (with smooth marquee).
+ * - Directly BELOW the central card sits a crisp, bold, larger Counter Pill (`28 / 100`) so both
+ *   the phrase and the bead counter are effortless to read at a glance!
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopRunHud(
     snapshot: ActiveRunSnapshot,
     medallionScript: MedallionScript,
     showEnglishMeaning: Boolean,
+    uiScale: Float = 1.08f,
     flowStreak: Int,
     noorOrbsCollected: Int,
     medallionHitPulseId: Long = 0L,
@@ -106,6 +95,8 @@ fun TopRunHud(
     onEndAndReflectClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
+    val scale = uiScale.coerceIn(0.85f, 1.45f)
     val hitBorderFlash = remember { Animatable(0f) }
     var milestoneBannerText by remember { mutableStateOf<String?>(null) }
     var zoneToastText by remember { mutableStateOf<String?>(null) }
@@ -150,20 +141,19 @@ fun TopRunHud(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // Minimal, High-Contrast Solid Top Row
+            // 1. Top Row: [Home Circle] — [Full-Width Central Phrase Card] — [Hadith] [Pause]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Solid Home Button
                 Surface(
                     shape = CircleShape,
-                    color = PureCardWhite,
+                    color = c.card,
                     shadowElevation = 3.dp,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     onClick = onHomeClick,
                     modifier = Modifier.size(42.dp)
                 ) {
@@ -171,94 +161,51 @@ fun TopRunHud(
                         Icon(
                             imageVector = Icons.Rounded.Home,
                             contentDescription = "Home",
-                            tint = InkPrimary,
+                            tint = c.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // Clean Solid Center Counter Pill with Smooth Horizontal Marquee for Long Dhikr Names!
                 val flash = hitBorderFlash.value
-                @OptIn(ExperimentalFoundationApi::class)
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = PureCardWhite,
+                    shape = RoundedCornerShape(20.dp),
+                    color = c.card,
                     shadowElevation = 3.dp,
                     border = BorderStroke(
                         width = if (flash > 0.05f) 1.8.dp else 1.dp,
-                        color = if (flash > 0.05f) AmberGold else StoneBorder
+                        color = if (flash > 0.05f) c.amberGold else c.border
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = StoneSurfaceSubtle
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    val displayNum = if (snapshot.stageTarget != null) snapshot.stageCount else snapshot.totalCount
-                                    AnimatedContent(
-                                        targetState = displayNum,
-                                        transitionSpec = {
-                                            (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(140)))
-                                                .togetherWith(slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(120)))
-                                        },
-                                        label = "beadOdometer"
-                                    ) { count ->
-                                        Text(
-                                            text = "$count",
-                                            color = InkPrimary,
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    if (snapshot.stageTarget != null) {
-                                        Text(
-                                            text = "/${snapshot.stageTarget}",
-                                            color = InkSecondary,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = snapshot.currentDhikr.displayTitle,
-                                    color = EmeraldBrand,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            repeatDelayMillis = 900,
-                                            initialDelayMillis = 450,
-                                            velocity = 34.dp
-                                        )
+                        Text(
+                            text = snapshot.currentDhikr.displayTitle,
+                            color = c.emeraldBrand,
+                            fontSize = (15.5f * scale).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 900,
+                                    initialDelayMillis = 450,
+                                    velocity = 34.dp
                                 )
-                            }
-                        }
+                        )
 
                         if (showEnglishMeaning) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(1.dp))
                             Text(
                                 text = snapshot.currentDhikr.englishMeaning,
-                                color = InkSecondary,
-                                fontSize = 11.sp,
+                                color = c.inkSecondary,
+                                fontSize = (11.2f * scale.coerceAtMost(1.25f)).sp,
+                                fontWeight = if (c.isDark) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
@@ -266,33 +213,32 @@ fun TopRunHud(
                                     .basicMarquee(
                                         iterations = Int.MAX_VALUE,
                                         repeatDelayMillis = 1200,
-                                        initialDelayMillis = 800,
+                                        initialDelayMillis = 700,
                                         velocity = 28.dp
                                     )
                             )
                         }
 
                         if (snapshot.totalTarget != null) {
-                            Spacer(modifier = Modifier.height(5.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             LinearProgressIndicator(
                                 progress = { animatedProgress.coerceAtLeast(0.03f) },
-                                color = EmeraldBrand,
-                                trackColor = StoneSurfaceSubtle,
+                                color = c.emeraldBrand,
+                                trackColor = c.surfaceSubtle,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(3.5.dp)
+                                    .height(3.8.dp)
                                     .clip(CircleShape)
                             )
                         }
                     }
                 }
 
-                // Clean Hadith Book Button
                 Surface(
                     shape = CircleShape,
-                    color = PureCardWhite,
+                    color = c.card,
                     shadowElevation = 3.dp,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     onClick = onOpenHadithClick,
                     modifier = Modifier.size(42.dp)
                 ) {
@@ -300,18 +246,17 @@ fun TopRunHud(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                             contentDescription = "Hadith & Meaning",
-                            tint = EmeraldBrand,
+                            tint = c.emeraldBrand,
                             modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                // Clean Solid Pause Button
                 Surface(
                     shape = CircleShape,
-                    color = PureCardWhite,
+                    color = c.card,
                     shadowElevation = 3.dp,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     onClick = onPauseClick,
                     modifier = Modifier.size(42.dp)
                 ) {
@@ -319,39 +264,92 @@ fun TopRunHud(
                         Icon(
                             imageVector = Icons.Rounded.Pause,
                             contentDescription = "Pause",
-                            tint = InkPrimary,
+                            tint = c.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            // Brief Zone / Milestone Toast (100% solid crisp pill, disappears cleanly!)
+            // 2. Larger, Bold Counter Badge Directly BELOW the Central Card (`28 / 100`)!
+            Spacer(modifier = Modifier.height(6.dp))
+            val flash = hitBorderFlash.value
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = c.card,
+                shadowElevation = 3.dp,
+                border = BorderStroke(
+                    width = if (flash > 0.05f) 1.8.dp else 1.dp,
+                    color = if (flash > 0.05f) c.amberGold else c.border
+                )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp)
+                ) {
+                    val displayNum = if (snapshot.stageTarget != null) snapshot.stageCount else snapshot.totalCount
+                    AnimatedContent(
+                        targetState = displayNum,
+                        transitionSpec = {
+                            (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(140)))
+                                .togetherWith(slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(120)))
+                        },
+                        label = "beadOdometerLarge"
+                    ) { count ->
+                        Text(
+                            text = "$count",
+                            color = c.inkPrimary,
+                            fontSize = (22f * scale.coerceAtMost(1.32f)).sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    if (snapshot.stageTarget != null) {
+                        Text(
+                            text = " / ${snapshot.stageTarget}",
+                            color = c.inkSecondary,
+                            fontSize = (15f * scale.coerceAtMost(1.28f)).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 1.5.dp)
+                        )
+                    } else {
+                        Text(
+                            text = " beads",
+                            color = c.inkSecondary,
+                            fontSize = (13.5f * scale.coerceAtMost(1.25f)).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3. Brief Zone / Milestone Toast
             val toastLabel = milestoneBannerText ?: zoneToastText
             AnimatedVisibility(
                 visible = toastLabel != null,
                 enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f),
                 exit = fadeOut(tween(300)) + scaleOut(targetScale = 0.96f),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 6.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (milestoneBannerText != null) AmberSoft else PureCardWhite,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (milestoneBannerText != null) c.amberSoft else c.card,
                     shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, if (milestoneBannerText != null) AmberBorder else StoneBorder)
+                    border = BorderStroke(1.dp, if (milestoneBannerText != null) c.amberBorder else c.border)
                 ) {
                     Text(
                         text = toastLabel.orEmpty(),
-                        color = InkPrimary,
+                        color = c.inkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                     )
                 }
             }
         }
 
-        // Solid, Clean Home Confirmation Dialog
+        // Solid Home Confirmation Dialog
         AnimatedVisibility(
             visible = showHomeConfirm,
             enter = fadeIn(tween(180)),
@@ -360,14 +358,14 @@ fun TopRunHud(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x880B101B)),
+                    .background(c.modalScrim),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = PureCardWhite,
+                    color = c.cardElevated,
                     shadowElevation = 10.dp,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
@@ -379,49 +377,49 @@ fun TopRunHud(
                         Text(
                             text = "Go Back to Home?",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = InkPrimary
+                            color = c.inkPrimary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "You have completed ${snapshot.totalCount} beads so far.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkSecondary,
+                            color = c.inkSecondary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(20.dp))
                         Button(
                             onClick = { onConfirmGoHome(true) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldBrand,
-                                contentColor = Color.White
+                                containerColor = c.emeraldBrand,
+                                contentColor = c.onEmerald
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                         ) {
-                            Text("Save & Go Home", fontWeight = FontWeight.SemiBold)
+                            Text("Save & Go Home", fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = onDismissHomeConfirm,
-                            border = BorderStroke(1.dp, StoneBorder),
+                            border = BorderStroke(1.dp, c.border),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
                         ) {
-                            Text("Keep Going", color = InkPrimary)
+                            Text("Keep Going", color = c.inkPrimary, fontWeight = FontWeight.SemiBold)
                         }
                         TextButton(onClick = { onConfirmGoHome(false) }) {
-                            Text("Discard This Run", color = InkSecondary, fontSize = 12.5.sp)
+                            Text("Discard This Run", color = c.inkSecondary, fontSize = 12.5.sp)
                         }
                     }
                 }
             }
         }
 
-        // Solid, Clean Pause Modal
+        // Solid Pause Modal
         AnimatedVisibility(
             visible = snapshot.isPaused && !showHomeConfirm,
             enter = fadeIn(tween(180)),
@@ -430,14 +428,14 @@ fun TopRunHud(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x880B101B)),
+                    .background(c.modalScrim),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = PureCardWhite,
+                    color = c.cardElevated,
                     shadowElevation = 10.dp,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
@@ -449,25 +447,26 @@ fun TopRunHud(
                         Text(
                             text = "Paused",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = InkPrimary
+                            color = c.inkPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "${snapshot.mode.title} · ${snapshot.totalCount} beads",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = InkSecondary,
+                            color = c.inkSecondary,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = EmeraldSoft
+                            color = c.emeraldSoft,
+                            border = BorderStroke(1.dp, c.emeraldBorder)
                         ) {
                             Text(
                                 text = "“${snapshot.currentDhikr.englishMeaning}”",
-                                color = EmeraldBrand,
+                                color = c.emeraldBrand,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                             )
@@ -478,8 +477,8 @@ fun TopRunHud(
                         Button(
                             onClick = onResumeClick,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldBrand,
-                                contentColor = Color.White
+                                containerColor = c.emeraldBrand,
+                                contentColor = c.onEmerald
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -488,37 +487,37 @@ fun TopRunHud(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Resume", fontWeight = FontWeight.SemiBold)
+                            Text("Resume", fontWeight = FontWeight.Bold)
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
                         OutlinedButton(
                             onClick = onOpenHadithClick,
-                            border = BorderStroke(1.dp, StoneBorder),
+                            border = BorderStroke(1.dp, c.border),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = EmeraldBrand, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = c.emeraldBrand, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Meaning & Hadith", color = InkPrimary)
+                            Text("Meaning & Hadith", color = c.inkPrimary, fontWeight = FontWeight.SemiBold)
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
                         OutlinedButton(
                             onClick = onEndAndReflectClick,
-                            border = BorderStroke(1.dp, StoneBorder),
+                            border = BorderStroke(1.dp, c.border),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
                         ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = c.amberGold, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Finish & Save Progress", color = InkPrimary)
+                            Text("Finish & Save Progress", color = c.inkPrimary, fontWeight = FontWeight.SemiBold)
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -529,27 +528,27 @@ fun TopRunHud(
                         ) {
                             OutlinedButton(
                                 onClick = onRestartClick,
-                                border = BorderStroke(1.dp, StoneBorder),
+                                border = BorderStroke(1.dp, c.border),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = c.inkSecondary, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Restart", color = InkSecondary, fontSize = 13.sp)
+                                Text("Restart", color = c.inkSecondary, fontSize = 13.sp)
                             }
                             OutlinedButton(
                                 onClick = onHomeClick,
-                                border = BorderStroke(1.dp, StoneBorder),
+                                border = BorderStroke(1.dp, c.border),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
                             ) {
-                                Icon(Icons.Rounded.Home, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = c.inkPrimary, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Home", color = InkPrimary, fontSize = 13.sp)
+                                Text("Home", color = c.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

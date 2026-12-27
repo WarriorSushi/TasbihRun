@@ -16,17 +16,20 @@ import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
 import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
 import com.tasbihrun.dhikr.domain.RobePalette
+import com.tasbihrun.dhikr.domain.RunEnvironmentChoice
+import com.tasbihrun.dhikr.domain.RunWeatherMood
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
 import com.tasbihrun.dhikr.domain.TravelerSilhouette
 
 /**
  * Edge-to-edge Jetpack Compose viewport hosting Google Filament's SurfaceView
- * across Courtyard Hub, Active Sunnah Run, and interactive 3D Personal Sanctuary.
+ * across Home Preview, Live 3D Onboarding Stage, Active Run, and Interactive 3D My Oasis.
  */
 @Composable
 fun FilamentViewport(
     controller: FilamentSceneController,
     sceneMode: FilamentSceneMode,
+    onboardingStep: Int = 0,
     worldProgress: Float,
     totalTarget: Int?,
     currentDhikr: DhikrPhrase,
@@ -35,6 +38,10 @@ fun FilamentViewport(
     isRunPaused: Boolean,
     travelerSilhouette: TravelerSilhouette,
     robePalette: RobePalette,
+    preferredEnvironment: RunEnvironmentChoice,
+    weatherMood: RunWeatherMood,
+    uiAndCardScale: Float,
+    isDarkTheme: Boolean,
     medallionScript: MedallionScript,
     showEnglishMeaning: Boolean,
     sanctuaryAtmosphere: SanctuaryAtmosphere,
@@ -45,6 +52,10 @@ fun FilamentViewport(
 
     LaunchedEffect(sceneMode) {
         controller.setSceneMode(sceneMode)
+    }
+
+    LaunchedEffect(onboardingStep) {
+        controller.setOnboardingStageStep(onboardingStep)
     }
 
     LaunchedEffect(worldProgress, totalTarget, currentDhikr, mistFactor, sproutedCount, isRunPaused) {
@@ -58,12 +69,25 @@ fun FilamentViewport(
         )
     }
 
-    LaunchedEffect(travelerSilhouette, robePalette, medallionScript, showEnglishMeaning) {
+    LaunchedEffect(
+        travelerSilhouette,
+        robePalette,
+        medallionScript,
+        showEnglishMeaning,
+        preferredEnvironment,
+        weatherMood,
+        uiAndCardScale,
+        isDarkTheme
+    ) {
         controller.updateAppearanceAndScript(
             silhouette = travelerSilhouette,
             palette = robePalette,
             script = medallionScript,
-            showMeaning = showEnglishMeaning
+            showMeaning = showEnglishMeaning,
+            environment = preferredEnvironment,
+            weather = weatherMood,
+            cardScale = uiAndCardScale,
+            isDarkCard = isDarkTheme
         )
     }
 

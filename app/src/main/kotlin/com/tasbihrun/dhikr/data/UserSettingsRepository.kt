@@ -10,12 +10,15 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.tasbihrun.dhikr.domain.AppThemeMode
 import com.tasbihrun.dhikr.domain.BeadMaterial
 import com.tasbihrun.dhikr.domain.BeadPosition
 import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
 import com.tasbihrun.dhikr.domain.RecitationPace
 import com.tasbihrun.dhikr.domain.RobePalette
+import com.tasbihrun.dhikr.domain.RunEnvironmentChoice
+import com.tasbihrun.dhikr.domain.RunWeatherMood
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
 import com.tasbihrun.dhikr.domain.TravelerSilhouette
 import com.tasbihrun.dhikr.domain.UserSettings
@@ -63,11 +66,17 @@ class UserSettingsRepository(
         prefs: androidx.datastore.preferences.core.MutablePreferences,
         s: UserSettings
     ) {
+        prefs[Keys.THEME_MODE] = s.themeMode.name
         prefs[Keys.BEAD_POSITION] = s.beadPosition.name
+        prefs[Keys.BEAD_HORIZONTAL_BIAS] = s.beadHorizontalBias.coerceIn(0.06f, 0.94f)
+        prefs[Keys.BEAD_VERTICAL_OFFSET] = s.beadVerticalOffset.coerceIn(0.0f, 1.0f)
         prefs[Keys.BEAD_MATERIAL] = s.beadMaterial.name
         prefs[Keys.TAP_TO_ADVANCE] = s.tapToAdvanceEnabled
         prefs[Keys.TRAVELER_SILHOUETTE] = s.travelerSilhouette.name
         prefs[Keys.ROBE_PALETTE] = s.robePalette.name
+        prefs[Keys.PREFERRED_ENVIRONMENT] = s.preferredEnvironment.name
+        prefs[Keys.WEATHER_MOOD] = s.weatherMood.name
+        prefs[Keys.UI_AND_CARD_SCALE] = s.uiAndCardScale.coerceIn(0.85f, 1.45f)
         prefs[Keys.MEDALLION_SCRIPT] = s.medallionScript.name
         prefs[Keys.SHOW_ENGLISH_MEANING] = s.showEnglishMeaning
         prefs[Keys.RECITATION_PACE] = s.recitationPace.name
@@ -83,7 +92,10 @@ class UserSettingsRepository(
     }
 
     suspend fun setBeadPosition(position: BeadPosition) {
-        dataStore.edit { it[Keys.BEAD_POSITION] = position.name }
+        dataStore.edit {
+            it[Keys.BEAD_POSITION] = position.name
+            it[Keys.BEAD_HORIZONTAL_BIAS] = position.defaultHorizontalBias
+        }
     }
 
     suspend fun setBeadMaterial(material: BeadMaterial) {
@@ -136,12 +148,19 @@ class UserSettingsRepository(
 
     private fun Preferences.toUserSettings(): UserSettings {
         val defaults = UserSettings()
+        val pos = parseEnum(this[Keys.BEAD_POSITION], defaults.beadPosition)
         return UserSettings(
-            beadPosition = parseEnum(this[Keys.BEAD_POSITION], defaults.beadPosition),
+            themeMode = parseEnum(this[Keys.THEME_MODE], defaults.themeMode),
+            beadPosition = pos,
+            beadHorizontalBias = (this[Keys.BEAD_HORIZONTAL_BIAS] ?: pos.defaultHorizontalBias).coerceIn(0.06f, 0.94f),
+            beadVerticalOffset = (this[Keys.BEAD_VERTICAL_OFFSET] ?: defaults.beadVerticalOffset).coerceIn(0.0f, 1.0f),
             beadMaterial = parseEnum(this[Keys.BEAD_MATERIAL], defaults.beadMaterial),
             tapToAdvanceEnabled = this[Keys.TAP_TO_ADVANCE] ?: defaults.tapToAdvanceEnabled,
             travelerSilhouette = parseEnum(this[Keys.TRAVELER_SILHOUETTE], defaults.travelerSilhouette),
             robePalette = parseEnum(this[Keys.ROBE_PALETTE], defaults.robePalette),
+            preferredEnvironment = parseEnum(this[Keys.PREFERRED_ENVIRONMENT], defaults.preferredEnvironment),
+            weatherMood = parseEnum(this[Keys.WEATHER_MOOD], defaults.weatherMood),
+            uiAndCardScale = (this[Keys.UI_AND_CARD_SCALE] ?: defaults.uiAndCardScale).coerceIn(0.85f, 1.45f),
             medallionScript = parseEnum(this[Keys.MEDALLION_SCRIPT], defaults.medallionScript),
             showEnglishMeaning = this[Keys.SHOW_ENGLISH_MEANING] ?: defaults.showEnglishMeaning,
             recitationPace = parseEnum(this[Keys.RECITATION_PACE], defaults.recitationPace),
@@ -165,11 +184,17 @@ class UserSettingsRepository(
     }
 
     private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val BEAD_POSITION = stringPreferencesKey("bead_position")
+        val BEAD_HORIZONTAL_BIAS = floatPreferencesKey("bead_horizontal_bias")
+        val BEAD_VERTICAL_OFFSET = floatPreferencesKey("bead_vertical_offset")
         val BEAD_MATERIAL = stringPreferencesKey("bead_material")
         val TAP_TO_ADVANCE = booleanPreferencesKey("tap_to_advance_enabled")
         val TRAVELER_SILHOUETTE = stringPreferencesKey("traveler_silhouette")
         val ROBE_PALETTE = stringPreferencesKey("robe_palette")
+        val PREFERRED_ENVIRONMENT = stringPreferencesKey("preferred_environment")
+        val WEATHER_MOOD = stringPreferencesKey("weather_mood")
+        val UI_AND_CARD_SCALE = floatPreferencesKey("ui_and_card_scale")
         val MEDALLION_SCRIPT = stringPreferencesKey("medallion_script")
         val SHOW_ENGLISH_MEANING = booleanPreferencesKey("show_english_meaning")
         val RECITATION_PACE = stringPreferencesKey("recitation_pace")

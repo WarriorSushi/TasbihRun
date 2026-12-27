@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,30 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tasbihrun.dhikr.domain.AuthenticHadithRepository
 import com.tasbihrun.dhikr.domain.DhikrPhrase
-import com.tasbihrun.dhikr.ui.theme.AlabasterBg
-import com.tasbihrun.dhikr.ui.theme.AmberBorder
-import com.tasbihrun.dhikr.ui.theme.AmberGold
-import com.tasbihrun.dhikr.ui.theme.AmberSoft
-import com.tasbihrun.dhikr.ui.theme.EmeraldBorder
-import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
-import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
-import com.tasbihrun.dhikr.ui.theme.InkMuted
-import com.tasbihrun.dhikr.ui.theme.InkPrimary
-import com.tasbihrun.dhikr.ui.theme.InkSecondary
-import com.tasbihrun.dhikr.ui.theme.PureCardWhite
-import com.tasbihrun.dhikr.ui.theme.StoneBorder
-import com.tasbihrun.dhikr.ui.theme.StoneDivider
-import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 
-/**
- * Clean, Solid, High-Contrast Authentic Hadith & Meaning Dialog.
- */
 @Composable
 fun HadithInfoDialog(
     initialPhrase: DhikrPhrase,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
     var selectedPhrase by remember(initialPhrase) { mutableStateOf(initialPhrase) }
     var hadithIndex by remember(selectedPhrase) { mutableIntStateOf(0) }
     val hadiths = remember(selectedPhrase) {
@@ -95,7 +79,7 @@ fun HadithInfoDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x880B101B))
+            .background(c.modalScrim)
             .clickable(onClick = onDismiss)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -104,9 +88,9 @@ fun HadithInfoDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = PureCardWhite,
+            color = c.cardElevated,
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, StoneBorder),
+            border = BorderStroke(1.dp, c.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = false) {}
@@ -127,13 +111,13 @@ fun HadithInfoDialog(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldSoft),
+                                .background(c.emeraldSoft),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                                 contentDescription = null,
-                                tint = EmeraldBrand,
+                                tint = c.emeraldBrand,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -141,14 +125,14 @@ fun HadithInfoDialog(
                         Column {
                             Text(
                                 text = "MEANING & HADITH",
-                                color = EmeraldBrand,
+                                color = c.emeraldBrand,
                                 fontSize = 10.sp,
                                 letterSpacing = 1.3.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "Authentic Sources",
-                                color = InkPrimary,
+                                color = c.inkPrimary,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -160,12 +144,12 @@ fun HadithInfoDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(StoneSurfaceSubtle)
+                            .background(c.surfaceSubtle)
                     ) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = "Close Hadith & Meaning",
-                            tint = InkPrimary,
+                            tint = c.inkPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -173,7 +157,6 @@ fun HadithInfoDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Quick Dhikr Phrase Selector Tabs
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,26 +172,22 @@ fun HadithInfoDialog(
                                 Text(
                                     text = phrase.displayTitle,
                                     fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldBrand,
-                                selectedLabelColor = Color.White,
-                                containerColor = StoneSurfaceSubtle,
-                                labelColor = InkPrimary
+                                selectedContainerColor = c.emeraldBrand,
+                                selectedLabelColor = c.onEmerald,
+                                containerColor = c.surfaceSubtle,
+                                labelColor = c.inkPrimary
                             ),
-                            border = BorderStroke(
-                                1.dp,
-                                if (active) EmeraldBrand else StoneBorder
-                            )
+                            border = BorderStroke(1.dp, if (active) c.emeraldBrand else c.border)
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Highlighted Dhikr + Meaning Hero Card
                 AnimatedContent(
                     targetState = selectedPhrase,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -216,8 +195,8 @@ fun HadithInfoDialog(
                 ) { phrase ->
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = AlabasterBg,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.bg,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -231,20 +210,20 @@ fun HadithInfoDialog(
                                 fontSize = 30.sp,
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary,
+                                color = c.inkPrimary,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = phrase.transliteration,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
-                                color = EmeraldBrand,
+                                color = c.emeraldBrand,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = StoneDivider)
+                            HorizontalDivider(color = c.divider)
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
@@ -252,14 +231,14 @@ fun HadithInfoDialog(
                                 fontSize = 10.sp,
                                 letterSpacing = 1.4.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AmberGold
+                                color = c.amberGold
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = phrase.englishMeaning,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = InkPrimary,
+                                color = c.inkPrimary,
                                 textAlign = TextAlign.Center,
                                 lineHeight = 22.sp
                             )
@@ -268,7 +247,7 @@ fun HadithInfoDialog(
                                 Text(
                                     text = phrase.reflection,
                                     fontSize = 13.sp,
-                                    color = InkSecondary,
+                                    color = c.inkSecondary,
                                     textAlign = TextAlign.Center,
                                     lineHeight = 19.sp
                                 )
@@ -276,8 +255,8 @@ fun HadithInfoDialog(
                             Spacer(modifier = Modifier.height(10.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = EmeraldSoft,
-                                border = BorderStroke(1.dp, EmeraldBorder)
+                                color = c.emeraldSoft,
+                                border = BorderStroke(1.dp, c.emeraldBorder)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -286,15 +265,15 @@ fun HadithInfoDialog(
                                     Icon(
                                         Icons.Rounded.Schedule,
                                         contentDescription = null,
-                                        tint = EmeraldBrand,
+                                        tint = c.emeraldBrand,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = phrase.whenToRecite,
                                         fontSize = 11.sp,
-                                        color = EmeraldBrand,
-                                        fontWeight = FontWeight.Medium
+                                        color = c.emeraldBrand,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
@@ -304,11 +283,10 @@ fun HadithInfoDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Verified Authentic Hadith Card with Prev/Next switcher
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = AmberSoft,
-                    border = BorderStroke(1.dp, AmberBorder),
+                    color = c.amberSoft,
+                    border = BorderStroke(1.dp, c.amberBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -321,13 +299,13 @@ fun HadithInfoDialog(
                                 Icon(
                                     Icons.Rounded.Verified,
                                     contentDescription = null,
-                                    tint = AmberGold,
+                                    tint = c.amberGold,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (currentHadith.title.isNotBlank()) currentHadith.title else "Authentic Narration",
-                                    color = InkPrimary,
+                                    color = c.inkPrimary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )
@@ -335,9 +313,9 @@ fun HadithInfoDialog(
                             if (hadiths.size > 1) {
                                 Text(
                                     text = "${hadithIndex + 1} / ${hadiths.size}",
-                                    color = InkSecondary,
+                                    color = c.inkSecondary,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -348,13 +326,13 @@ fun HadithInfoDialog(
                                 Icon(
                                     Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
-                                    tint = EmeraldBrand,
+                                    tint = c.emeraldBrand,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = currentHadith.virtueHighlight,
-                                    color = EmeraldBrand,
+                                    color = c.emeraldBrand,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -370,7 +348,7 @@ fun HadithInfoDialog(
                             Column {
                                 Text(
                                     text = h.textEnglish,
-                                    color = InkPrimary,
+                                    color = c.inkPrimary,
                                     fontStyle = FontStyle.Italic,
                                     fontSize = 14.5.sp,
                                     lineHeight = 22.sp
@@ -378,7 +356,7 @@ fun HadithInfoDialog(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "— ${h.attribution}",
-                                    color = AmberGold,
+                                    color = c.amberGold,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -393,8 +371,8 @@ fun HadithInfoDialog(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = PureCardWhite,
-                                    border = BorderStroke(1.dp, AmberBorder),
+                                    color = c.card,
+                                    border = BorderStroke(1.dp, c.amberBorder),
                                     modifier = Modifier.clickable {
                                         hadithIndex = if (hadithIndex > 0) hadithIndex - 1 else hadiths.lastIndex
                                     }
@@ -403,14 +381,14 @@ fun HadithInfoDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(Icons.Rounded.ChevronLeft, null, tint = InkPrimary, modifier = Modifier.size(16.dp))
-                                        Text("Previous", color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Icon(Icons.Rounded.ChevronLeft, null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
+                                        Text("Previous", color = c.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = PureCardWhite,
-                                    border = BorderStroke(1.dp, AmberBorder),
+                                    color = c.card,
+                                    border = BorderStroke(1.dp, c.amberBorder),
                                     modifier = Modifier.clickable {
                                         hadithIndex = (hadithIndex + 1) % hadiths.size
                                     }
@@ -419,8 +397,8 @@ fun HadithInfoDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Text("Next", color = InkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                        Icon(Icons.Rounded.ChevronRight, null, tint = InkPrimary, modifier = Modifier.size(16.dp))
+                                        Text("Next", color = c.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Icon(Icons.Rounded.ChevronRight, null, tint = c.inkPrimary, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -433,21 +411,21 @@ fun HadithInfoDialog(
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldBrand,
-                        contentColor = Color.White
+                        containerColor = c.emeraldBrand,
+                        contentColor = c.onEmerald
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text("Done", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Done", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Offline narrations from Sahih al-Bukhari & Sahih Muslim.",
-                    color = InkMuted,
+                    color = c.inkMuted,
                     fontSize = 10.5.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()

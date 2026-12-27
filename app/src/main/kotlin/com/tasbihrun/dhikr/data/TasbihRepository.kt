@@ -88,11 +88,12 @@ class TasbihRepository(
         }
 
         if (itemToPlant != null) {
-            val nextSlot = dao.getMaxSanctuarySlotIndex() + 1
+            // Find the first open courtyard plot (0..11) so auto-planted gifts appear cleanly on the Oasis Map!
+            val nextSlot = (dao.getMaxSanctuarySlotIndex() + 1).coerceAtLeast(0)
             dao.insertSanctuaryItem(
                 SanctuaryItemEntity(
                     itemTypeId = itemToPlant.id,
-                    slotIndex = nextSlot,
+                    slotIndex = nextSlot % 12,
                     plantedEpochMillis = nowMillis,
                     sourceRunModeId = summary.mode.id
                 )
@@ -100,6 +101,28 @@ class TasbihRepository(
         }
 
         return itemToPlant
+    }
+
+    /**
+     * Allows the user to interactively plant or change a garden plot (`0..11`) right on the My Oasis map,
+     * triggering a real-time 3D sprout-and-grow animation at [slotIndex]!
+     */
+    suspend fun plantOrReplaceAtOasisSlot(slotIndex: Int, itemType: SanctuaryItemType) {
+        val cleanSlot = slotIndex.coerceIn(0, 11)
+        val nowMillis = clockMillis()
+        dao.deleteSanctuaryItemAtSlot(cleanSlot)
+        dao.insertSanctuaryItem(
+            SanctuaryItemEntity(
+                itemTypeId = itemType.id,
+                slotIndex = cleanSlot,
+                plantedEpochMillis = nowMillis,
+                sourceRunModeId = RunMode.PLANT_GARDEN_33.id
+            )
+        )
+    }
+
+    suspend fun clearOasisSlot(slotIndex: Int) {
+        dao.deleteSanctuaryItemAtSlot(slotIndex.coerceIn(0, 11))
     }
 
     private fun buildDailyProgressSummary(

@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,35 +41,22 @@ import androidx.compose.ui.unit.sp
 import com.tasbihrun.dhikr.domain.AppDestination
 import com.tasbihrun.dhikr.domain.DailyProgressSummary
 import com.tasbihrun.dhikr.domain.DhikrPhrase
-import com.tasbihrun.dhikr.ui.theme.AlabasterBg
-import com.tasbihrun.dhikr.ui.theme.AmberGold
-import com.tasbihrun.dhikr.ui.theme.AmberSoft
-import com.tasbihrun.dhikr.ui.theme.EmeraldBorder
-import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
-import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
-import com.tasbihrun.dhikr.ui.theme.InkMuted
-import com.tasbihrun.dhikr.ui.theme.InkPrimary
-import com.tasbihrun.dhikr.ui.theme.InkSecondary
-import com.tasbihrun.dhikr.ui.theme.PureCardWhite
-import com.tasbihrun.dhikr.ui.theme.StoneBorder
-import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 import java.time.LocalDate
 
-/**
- * Clean, Minimal, 100% Solid Offline Progress & Streaks Screen.
- */
 @Composable
 fun ProgressStreaksScreen(
     summary: DailyProgressSummary,
     onNavigate: (AppDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
     val today = LocalDate.now()
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AlabasterBg)
+            .background(c.bg)
     ) {
         Column(
             modifier = Modifier
@@ -88,7 +74,7 @@ fun ProgressStreaksScreen(
                     Column {
                         Text(
                             text = "STORED PRIVATELY ON YOUR PHONE",
-                            color = EmeraldBrand,
+                            color = c.emeraldBrand,
                             fontSize = 11.sp,
                             letterSpacing = 1.3.sp,
                             fontWeight = FontWeight.Bold
@@ -96,18 +82,17 @@ fun ProgressStreaksScreen(
                         Text(
                             text = "Your Progress",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = InkPrimary,
+                            color = c.inkPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                // Private Streak Hero Card
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = PureCardWhite,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.card,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
@@ -121,13 +106,13 @@ fun ProgressStreaksScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(CircleShape)
-                                            .background(AmberSoft),
+                                            .background(c.amberSoft),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Rounded.LocalFireDepartment,
                                             contentDescription = null,
-                                            tint = AmberGold,
+                                            tint = c.amberGold,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -136,19 +121,19 @@ fun ProgressStreaksScreen(
                                         Text(
                                             text = "${summary.currentStreakDays} Day${if (summary.currentStreakDays == 1) "" else "s"}",
                                             style = MaterialTheme.typography.headlineSmall,
-                                            color = InkPrimary,
+                                            color = c.inkPrimary,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
                                             text = "Current streak · Best: ${summary.longestStreakDays}d",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = InkSecondary
+                                            color = c.inkSecondary
                                         )
                                     }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = EmeraldSoft
+                                    color = c.emeraldSoft
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -157,15 +142,15 @@ fun ProgressStreaksScreen(
                                         Icon(
                                             Icons.Rounded.Lock,
                                             contentDescription = null,
-                                            tint = EmeraldBrand,
+                                            tint = c.emeraldBrand,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Private",
-                                            color = EmeraldBrand,
+                                            color = c.emeraldBrand,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
@@ -184,19 +169,18 @@ fun ProgressStreaksScreen(
                     }
                 }
 
-                // Quiet Milestones Grid
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = PureCardWhite,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.card,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
                                 text = "MILESTONES",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkSecondary,
+                                color = c.inkSecondary,
                                 letterSpacing = 1.2.sp
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -215,14 +199,14 @@ fun ProgressStreaksScreen(
                                         .padding(bottom = if (r == 0) 8.dp else 0.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    for (c in 0 until 3) {
-                                        val (title, sub, unlocked) = milestones[r * 3 + c]
+                                    for (cIdx in 0 until 3) {
+                                        val (title, sub, unlocked) = milestones[r * 3 + cIdx]
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (unlocked) EmeraldSoft else StoneSurfaceSubtle,
+                                            color = if (unlocked) c.emeraldSoft else c.surfaceSubtle,
                                             border = BorderStroke(
                                                 1.dp,
-                                                if (unlocked) EmeraldBorder else StoneBorder
+                                                if (unlocked) c.emeraldBorder else c.border
                                             ),
                                             modifier = Modifier.weight(1f)
                                         ) {
@@ -233,21 +217,22 @@ fun ProgressStreaksScreen(
                                                 Icon(
                                                     imageVector = if (unlocked) Icons.Rounded.AutoAwesome else Icons.Rounded.Spa,
                                                     contentDescription = null,
-                                                    tint = if (unlocked) EmeraldBrand else InkMuted,
+                                                    tint = if (unlocked) c.emeraldBrand else c.inkMuted,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Text(
                                                     text = title,
-                                                    color = if (unlocked) InkPrimary else InkMuted,
+                                                    color = if (unlocked) c.inkPrimary else c.inkMuted,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1
                                                 )
                                                 Text(
                                                     text = sub,
-                                                    color = if (unlocked) EmeraldBrand else InkMuted,
+                                                    color = if (unlocked) c.emeraldBrand else c.inkMuted,
                                                     fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1
                                                 )
                                             }
@@ -259,19 +244,18 @@ fun ProgressStreaksScreen(
                     }
                 }
 
-                // 30-Day Quiet Calendar Grid
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = PureCardWhite,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.card,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
                                 text = "LAST 30 DAYS",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkSecondary,
+                                color = c.inkSecondary,
                                 letterSpacing = 1.2.sp
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -292,10 +276,10 @@ fun ProgressStreaksScreen(
                                                     .weight(1f)
                                                     .aspectRatio(1.25f)
                                                     .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (active) EmeraldBrand else StoneSurfaceSubtle)
+                                                    .background(if (active) c.emeraldBrand else c.surfaceSubtle)
                                                     .then(
                                                         if (isToday) {
-                                                            Modifier.border(1.6.dp, AmberGold, RoundedCornerShape(8.dp))
+                                                            Modifier.border(1.6.dp, c.amberGold, RoundedCornerShape(8.dp))
                                                         } else {
                                                             Modifier
                                                         }
@@ -305,7 +289,7 @@ fun ProgressStreaksScreen(
                                                 Text(
                                                     text = "${date.dayOfMonth}",
                                                     fontSize = 11.5.sp,
-                                                    color = if (active) Color.White else InkSecondary,
+                                                    color = if (active) c.onEmerald else c.inkSecondary,
                                                     fontWeight = if (active || isToday) FontWeight.Bold else FontWeight.Medium
                                                 )
                                             }
@@ -317,12 +301,11 @@ fun ProgressStreaksScreen(
                     }
                 }
 
-                // Lifetime Totals by Phrase
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = PureCardWhite,
-                        border = BorderStroke(1.dp, StoneBorder),
+                        color = c.card,
+                        border = BorderStroke(1.dp, c.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         val maxPhraseCount = (summary.lifetimeByPhrase.values.maxOrNull() ?: 1).coerceAtLeast(1)
@@ -333,7 +316,7 @@ fun ProgressStreaksScreen(
                             Text(
                                 text = "TOTALS BY PHRASE",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkSecondary,
+                                color = c.inkSecondary,
                                 letterSpacing = 1.2.sp
                             )
                             DhikrPhrase.entries.forEach { phrase ->
@@ -348,20 +331,20 @@ fun ProgressStreaksScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = phrase.displayTitle,
-                                                color = InkPrimary,
+                                                color = c.inkPrimary,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 14.sp
                                             )
                                             Text(
                                                 text = phrase.arabic,
-                                                color = InkSecondary,
+                                                color = c.inkSecondary,
                                                 fontFamily = FontFamily.Serif,
                                                 fontSize = 13.5.sp
                                             )
                                         }
                                         Text(
                                             text = "$total",
-                                            color = if (total > 0) EmeraldBrand else InkMuted,
+                                            color = if (total > 0) c.emeraldBrand else c.inkMuted,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp
                                         )
@@ -370,8 +353,8 @@ fun ProgressStreaksScreen(
                                         Spacer(modifier = Modifier.height(5.dp))
                                         LinearProgressIndicator(
                                             progress = { barFrac.coerceAtLeast(0.03f) },
-                                            color = EmeraldBrand,
-                                            trackColor = StoneSurfaceSubtle,
+                                            color = c.emeraldBrand,
+                                            trackColor = c.surfaceSubtle,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(4.dp)
@@ -395,18 +378,19 @@ fun ProgressStreaksScreen(
 
 @Composable
 private fun ProgressStatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    val c = TasbihTheme.colors
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = StoneSurfaceSubtle,
+        color = c.surfaceSubtle,
         modifier = modifier
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp)
         ) {
-            Text(label, color = InkSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
+            Text(label, color = c.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(value, color = InkPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(value, color = c.inkPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         }
     }
 }

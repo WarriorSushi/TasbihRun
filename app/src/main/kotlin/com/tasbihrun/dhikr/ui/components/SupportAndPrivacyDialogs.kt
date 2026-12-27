@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,10 +31,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalCafe
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,34 +46,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tasbihrun.dhikr.ui.theme.AmberBorder
-import com.tasbihrun.dhikr.ui.theme.AmberGold
-import com.tasbihrun.dhikr.ui.theme.AmberSoft
-import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
-import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
-import com.tasbihrun.dhikr.ui.theme.InkPrimary
-import com.tasbihrun.dhikr.ui.theme.InkSecondary
-import com.tasbihrun.dhikr.ui.theme.PureCardWhite
-import com.tasbihrun.dhikr.ui.theme.StoneBorder
-import com.tasbihrun.dhikr.ui.theme.StoneDivider
-import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 
 const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/warriorsushi"
 const val PRIVACY_POLICY_URL = "https://altcorp.in/tasbihrun/privacy.html"
 
-/**
- * Opens an external URL cleanly in the user's system browser without requiring
- * android.permission.INTERNET inside Tasbih Run itself.
- */
 fun openExternalUrlSafely(context: Context, url: String, label: String) {
     val opened = runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
@@ -96,17 +92,22 @@ fun openOnlinePrivacyPolicy(context: Context) {
 }
 
 /**
- * Classy, warm, 100% solid minimal support card for Settings and the bottom of Home.
+ * Classy, warm, 100% solid minimal support card for Settings and Home — includes both
+ * optional "Buy Me a Coffee" AND a humble "Make Dua for Me" button side by side.
  */
 @Composable
 fun TastefulSupportCard(
     onSupportClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
+    val context = LocalContext.current
+    var showHumbleDuaNote by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = PureCardWhite,
-        border = BorderStroke(1.dp, AmberBorder),
+        color = c.card,
+        border = BorderStroke(1.dp, c.amberBorder),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -122,75 +123,138 @@ fun TastefulSupportCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(AmberSoft),
+                        .background(c.amberSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LocalCafe,
+                        imageVector = if (showHumbleDuaNote) Icons.Rounded.Favorite else Icons.Rounded.LocalCafe,
                         contentDescription = null,
-                        tint = AmberGold,
+                        tint = if (showHumbleDuaNote) c.emeraldBrand else c.amberGold,
                         modifier = Modifier.size(21.dp)
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AD-FREE & INDEPENDENT",
-                        color = AmberGold,
+                        text = if (showHumbleDuaNote) "A HUMBLE REQUEST" else "AD-FREE & INDEPENDENT",
+                        color = if (showHumbleDuaNote) c.emeraldBrand else c.amberGold,
                         fontSize = 10.sp,
                         letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Support Tasbih Run",
+                        text = if (showHumbleDuaNote) "Remember Syed Irfan in Dua" else "Support Tasbih Run",
                         style = MaterialTheme.typography.titleMedium,
-                        color = InkPrimary,
+                        color = c.inkPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Every session and oasis tree is 100% free with zero ads and zero tracking. If Tasbih Run brings calm to your day, an optional coffee helps support future updates.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkSecondary,
-                lineHeight = 19.sp
-            )
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Optional · Always free",
-                    color = EmeraldBrand,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            AnimatedContent(
+                targetState = showHumbleDuaNote,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "supportCardMode"
+            ) { duaMode ->
+                if (duaMode) {
+                    Column {
+                        Text(
+                            text = "Assalamu Alaikum — please never feel any obligation to donate. If you’d simply like to make a brief, sincere dua for me (Syed Irfan) for forgiveness, peace, and goodness in this world and the Hereafter, that gift means more than anything.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.inkSecondary,
+                            lineHeight = 19.5.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    showHumbleDuaNote = false
+                                    Toast.makeText(
+                                        context,
+                                        "JazakAllahu Khairan — may Allah bless you in both worlds.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = c.emeraldBrand,
+                                    contentColor = c.onEmerald
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Text("I Made a Dua · Ameen", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { showHumbleDuaNote = false },
+                                border = BorderStroke(1.dp, c.border),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Text("Back", color = c.inkPrimary, fontSize = 12.5.sp)
+                            }
+                        }
+                    }
+                } else {
+                    Column {
+                        Text(
+                            text = "Every mode and oasis tree is 100% free with zero ads and zero tracking. If Tasbih Run brings calm to your day, an optional coffee or a sincere dua means the world.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.inkSecondary,
+                            lineHeight = 19.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onSupportClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = c.amberGold,
+                                    contentColor = c.onAmber
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.LocalCafe, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Buy a Coffee", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
 
-                Button(
-                    onClick = onSupportClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AmberGold,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalCafe,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Buy Me a Coffee",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp
-                    )
+                            OutlinedButton(
+                                onClick = { showHumbleDuaNote = true },
+                                border = BorderStroke(1.dp, c.emeraldBorder),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FavoriteBorder,
+                                    contentDescription = null,
+                                    tint = c.emeraldBrand,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Make Dua for Me",
+                                    color = c.emeraldBrand,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -198,7 +262,9 @@ fun TastefulSupportCard(
 }
 
 /**
- * Respectful, warm, once-every-30-days appreciation popup — clean solid card.
+ * Respectful, warm, once-every-30-days appreciation popup:
+ * Features side-by-side "Buy Me a Coffee" AND a humble "Make Dua for Me" request for Syed Irfan,
+ * plus "Continue Enjoying Free".
  */
 @Composable
 fun MonthlySupportDialog(
@@ -206,106 +272,208 @@ fun MonthlySupportDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
+    val context = LocalContext.current
+    var showHumbleDuaView by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x880B101B))
+            .background(c.modalScrim)
             .clickable(onClick = onDismiss)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = PureCardWhite,
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, StoneBorder),
+            color = c.cardElevated,
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, c.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = false) {}
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(AmberSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalCafe,
-                        contentDescription = null,
-                        tint = AmberGold,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
+            AnimatedContent(
+                targetState = showHumbleDuaView,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "monthlyPopupDuaView"
+            ) { isDuaView ->
+                if (isDuaView) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 24.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(c.emeraldSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = null,
+                                tint = c.emeraldBrand,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "A QUIET MONTHLY NOTE",
-                    color = AmberGold,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 1.6.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Still Ad-Free. Always Yours.",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = InkPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "We never charge for Tasbih Run — no ads, no subscriptions, and no locked modes. If this app has brought calm to your month, an optional coffee helps keep independent development going.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkSecondary,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 20.sp
-                )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "A HUMBLE REQUEST · NEVER AN OBLIGATION",
+                            color = c.emeraldBrand,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.4.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Remember Me in Your Dua",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = c.inkPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Assalamu Alaikum — thank you from my heart for using Tasbih Run. You never need to donate anything. If you’d kindly remember me (Syed Irfan, the developer) in a humble dua for forgiveness, barakah, and peace in this world and the Hereafter, that means more to me than any coffee.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.inkSecondary,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 20.sp
+                        )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(20.dp))
 
-                Button(
-                    onClick = onSupportClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AmberGold,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Rounded.LocalCafe, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Buy Me a Coffee", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
-                }
+                        Button(
+                            onClick = {
+                                Toast.makeText(
+                                    context,
+                                    "JazakAllahu Khairan — may Allah grant you goodness in both worlds.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.emeraldBrand,
+                                contentColor = c.onEmerald
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text("I Made a Dua · Ameen", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(onClick = { showHumbleDuaView = false }) {
+                            Text("Back", color = c.inkSecondary, fontSize = 13.sp)
+                        }
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 24.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(c.amberSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalCafe,
+                                contentDescription = null,
+                                tint = c.amberGold,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
 
-                OutlinedButton(
-                    onClick = onDismiss,
-                    border = BorderStroke(1.dp, StoneBorder),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        tint = EmeraldBrand,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Continue Enjoying Free", color = InkPrimary, fontSize = 13.5.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "A QUIET MONTHLY NOTE",
+                            color = c.amberGold,
+                            fontSize = 10.5.sp,
+                            letterSpacing = 1.6.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Still Ad-Free. Always Yours.",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = c.inkPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "We never charge for Tasbih Run — no ads, no subscriptions, and no locked modes. If this app has brought calm to your month, an optional coffee or a humble dua for the maker (Syed Irfan) in this world and the Hereafter is deeply appreciated.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.inkSecondary,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 20.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Side-by-side Donate OR Humble Dua choice!
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onSupportClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = c.amberGold,
+                                    contentColor = c.onAmber
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.LocalCafe, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Donate", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = { showHumbleDuaView = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = c.emeraldBrand,
+                                    contentColor = c.onEmerald
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Make Dua for Me", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            border = BorderStroke(1.dp, c.border),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                        ) {
+                            Text("Continue Enjoying Free", color = c.inkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        }
+                    }
                 }
             }
         }
@@ -321,10 +489,11 @@ fun PrivacyPolicyDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = TasbihTheme.colors
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x880B101B))
+            .background(c.modalScrim)
             .clickable(onClick = onDismiss)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -333,9 +502,9 @@ fun PrivacyPolicyDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = PureCardWhite,
+            color = c.cardElevated,
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, StoneBorder),
+            border = BorderStroke(1.dp, c.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = false) {}
@@ -356,13 +525,13 @@ fun PrivacyPolicyDialog(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(EmeraldSoft),
+                                .background(c.emeraldSoft),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.Shield,
                                 contentDescription = null,
-                                tint = EmeraldBrand,
+                                tint = c.emeraldBrand,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -370,7 +539,7 @@ fun PrivacyPolicyDialog(
                         Column {
                             Text(
                                 text = "PRIVACY POLICY",
-                                color = EmeraldBrand,
+                                color = c.emeraldBrand,
                                 fontSize = 10.sp,
                                 letterSpacing = 1.4.sp,
                                 fontWeight = FontWeight.Bold
@@ -378,7 +547,7 @@ fun PrivacyPolicyDialog(
                             Text(
                                 text = "Tasbih Run · AltCorp",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = InkPrimary
+                                color = c.inkPrimary
                             )
                         }
                     }
@@ -388,12 +557,12 @@ fun PrivacyPolicyDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(StoneSurfaceSubtle)
+                            .background(c.surfaceSubtle)
                     ) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = "Close Privacy Policy",
-                            tint = InkPrimary,
+                            tint = c.inkPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -402,13 +571,13 @@ fun PrivacyPolicyDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Last Updated: December 27, 2026",
-                    color = EmeraldBrand,
+                    color = c.emeraldBrand,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = StoneDivider)
+                HorizontalDivider(color = c.divider)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 PolicySectionBlock(
@@ -444,20 +613,20 @@ fun PrivacyPolicyDialog(
 
                 OutlinedButton(
                     onClick = onOpenOnlineClick,
-                    border = BorderStroke(1.dp, StoneBorder),
+                    border = BorderStroke(1.dp, c.border),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.OpenInNew,
+                        Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = null,
-                        tint = EmeraldBrand,
+                        tint = c.emeraldBrand,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Online at altcorp.in", color = InkPrimary, fontSize = 13.sp)
+                    Text("View Online at altcorp.in", color = c.inkPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -465,15 +634,15 @@ fun PrivacyPolicyDialog(
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldBrand,
-                        contentColor = Color.White
+                        containerColor = c.emeraldBrand,
+                        contentColor = c.onEmerald
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
                 ) {
-                    Text("Close", fontWeight = FontWeight.SemiBold)
+                    Text("Close", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -485,17 +654,18 @@ private fun PolicySectionBlock(
     heading: String,
     body: String
 ) {
+    val c = TasbihTheme.colors
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
         Text(
             text = heading,
-            color = InkPrimary,
+            color = c.inkPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 13.5.sp
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = body,
-            color = InkSecondary,
+            color = c.inkSecondary,
             fontSize = 12.5.sp,
             lineHeight = 18.5.sp
         )

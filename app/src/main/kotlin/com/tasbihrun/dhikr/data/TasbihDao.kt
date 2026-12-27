@@ -26,4 +26,7 @@ interface TasbihDao {
 
     @Query("SELECT COUNT(*) FROM sanctuary_items")
     suspend fun getSanctuaryItemCount(): Int
+
+    @Query("DELETE FROM sanctuary_items WHERE slotIndex = :slotIndex")
+    suspend fun deleteSanctuaryItemAtSlot(slotIndex: Int)
 }

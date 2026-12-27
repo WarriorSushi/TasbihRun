@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.tasbihrun.dhikr.domain.AppDestination
+import com.tasbihrun.dhikr.domain.AppThemeMode
 import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.RunMode
 import com.tasbihrun.dhikr.engine.FilamentSceneController
@@ -49,6 +50,7 @@ import com.tasbihrun.dhikr.ui.screens.ProgressStreaksScreen
 import com.tasbihrun.dhikr.ui.screens.SanctuaryHudOverlay
 import com.tasbihrun.dhikr.ui.screens.SettingsScreen
 import com.tasbihrun.dhikr.ui.theme.TasbihRunTheme
+import com.tasbihrun.dhikr.ui.theme.TasbihTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -63,7 +65,8 @@ class MainActivity : ComponentActivity() {
         handleDebugLaunchIntent(intent)
 
         setContent {
-            TasbihRunTheme {
+            val settings by viewModel.settings.collectAsState()
+            TasbihRunTheme(themeMode = settings.themeMode) {
                 TasbihRunRoot(viewModel = viewModel)
             }
         }
@@ -90,10 +93,18 @@ class MainActivity : ComponentActivity() {
         val startModeId = intent.getStringExtra("debug_run_mode")
         val advanceCount = intent.getIntExtra("debug_advance_count", 0)
         val openOnboarding = intent.getBooleanExtra("debug_onboarding", false)
+        val onboardingStepExtra = intent.getIntExtra("debug_onboarding_step", -1)
         val openHadith = intent.getBooleanExtra("debug_hadith", false)
         val openSupportPopup = intent.getBooleanExtra("debug_support_popup", false)
         val openPrivacy = intent.getBooleanExtra("debug_privacy", false)
         val startGuidedTour = intent.getBooleanExtra("debug_guided_tour", false)
+        val forceTheme = intent.getStringExtra("debug_theme")
+
+        if (!forceTheme.isNullOrBlank()) {
+            runCatching { AppThemeMode.valueOf(forceTheme) }.getOrNull()?.let { tm ->
+                viewModel.updateSettings { it.copy(themeMode = tm) }
+            }
+        }
 
         if (startGuidedTour) {
             viewModel.startGuidedFirstRun()
@@ -109,6 +120,9 @@ class MainActivity : ComponentActivity() {
         }
         if (openOnboarding) {
             viewModel.replayOnboarding()
+            if (onboardingStepExtra in 0..3) {
+                viewModel.setOnboardingStep(onboardingStepExtra)
+            }
         }
         if (openHadith) {
             viewModel.openHadithDialog()
@@ -125,11 +139,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val context = LocalContext.current
+    val themeColors = TasbihTheme.colors
     val settings by viewModel.settings.collectAsState()
     val progress by viewModel.progressSummary.collectAsState()
     val plantedItems by viewModel.plantedSanctuaryItems.collectAsState()
     val destination by viewModel.destination.collectAsState()
     val showOnboarding by viewModel.showOnboarding.collectAsState()
+    val onboardingStep by viewModel.onboardingStep.collectAsState()
+    val oasisGrowTrigger by viewModel.oasisGrowSlotTrigger.collectAsState()
     val isGuidedTourActive by viewModel.isGuidedTourActive.collectAsState()
     val hasSwipedLaneInTour by viewModel.hasSwipedLaneInTour.collectAsState()
     val showMonthlySupportDialog by viewModel.showMonthlySupportDialog.collectAsState()
@@ -144,13 +161,14 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val latestFlickSpeed by viewModel.latestFlickSpeedFactor.collectAsState()
 
     val hostView = LocalView.current
-    val useDarkStatusIcons = !showOnboarding &&
+    val useDarkStatusIcons = !themeColors.isDark && !showOnboarding &&
         (destination == AppDestination.PROGRESS_STREAKS || destination == AppDestination.SETTINGS)
+    val useDarkNavIcons = !themeColors.isDark && destination != AppDestination.ACTIVE_RUN
     SideEffect {
         val window = (hostView.context as? Activity)?.window ?: return@SideEffect
         val insetsController = WindowCompat.getInsetsController(window, hostView)
         insetsController.isAppearanceLightStatusBars = useDarkStatusIcons
-        insetsController.isAppearanceLightNavigationBars = destination != AppDestination.ACTIVE_RUN
+        insetsController.isAppearanceLightNavigationBars = useDarkNavIcons
     }
 
     var showHomeConfirm by remember { mutableStateOf(false) }
@@ -175,13 +193,19 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
         }
     }
 
+    LaunchedEffect(oasisGrowTrigger) {
+        val (slotIdx, ts) = oasisGrowTrigger
+        if (slotIdx >= 0 && ts > 0L) {
+            filamentController.triggerOasisSlotGrowAnimation(slotIdx)
+        }
+    }
+
     LaunchedEffect(destination) {
         if (destination != AppDestination.ACTIVE_RUN) {
             showHomeConfirm = false
         }
     }
 
-    // Intercept Android Back button gracefully so players never accidentally lose an active run!
     BackHandler(
         enabled = showPrivacyPolicyDialog ||
             showMonthlySupportDialog ||
@@ -212,9 +236,10 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
         }
     }
 
-    val sceneMode = when (destination) {
-        AppDestination.ACTIVE_RUN -> FilamentSceneMode.ACTIVE_RUN
-        AppDestination.PERSONAL_SANCTUARY -> FilamentSceneMode.PERSONAL_SANCTUARY
+    val sceneMode = when {
+        showOnboarding -> FilamentSceneMode.ONBOARDING_STAGE
+        destination == AppDestination.ACTIVE_RUN -> FilamentSceneMode.ACTIVE_RUN
+        destination == AppDestination.PERSONAL_SANCTUARY -> FilamentSceneMode.PERSONAL_SANCTUARY
         else -> FilamentSceneMode.COURTYARD_PREVIEW
     }
 
@@ -223,14 +248,19 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
         FilamentViewport(
             controller = filamentController,
             sceneMode = sceneMode,
+            onboardingStep = onboardingStep,
             worldProgress = activeRun?.worldProgress ?: 0.06f,
             totalTarget = activeRun?.totalTarget,
-            currentDhikr = activeRun?.currentDhikr ?: DhikrPhrase.SUBHANALLAH,
+            currentDhikr = activeRun?.currentDhikr ?: DhikrPhrase.SUBHANALLAHI_WA_BIHAMDIHI,
             mistFactor = activeRun?.mistFactor ?: 0f,
             sproutedCount = activeRun?.sproutedCount ?: 0,
             isRunPaused = activeRun?.isPaused ?: false,
             travelerSilhouette = settings.travelerSilhouette,
             robePalette = settings.robePalette,
+            preferredEnvironment = settings.preferredEnvironment,
+            weatherMood = settings.weatherMood,
+            uiAndCardScale = settings.uiAndCardScale,
+            isDarkTheme = themeColors.isDark,
             medallionScript = settings.medallionScript,
             showEnglishMeaning = settings.showEnglishMeaning,
             sanctuaryAtmosphere = settings.sanctuaryAtmosphere,
@@ -244,8 +274,7 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                     HomeHubScreen(
                         progress = progress,
                         settings = settings,
-                        onSelectTravelerQuick = { sil -> viewModel.setTravelerSilhouette(sil) },
-                        onSelectRobeQuick = { pal -> viewModel.setRobePalette(pal) },
+                        onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
                         onStartRun = { mode -> viewModel.startRun(mode) },
                         onStartGuidedTourRun = { viewModel.startGuidedFirstRun() },
                         onSelectEndlessDhikr = { phrase -> viewModel.setEndlessChosenDhikr(phrase) },
@@ -262,7 +291,6 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                 if (snap != null) {
                     val overlaysClear = !snap.isPaused && !snap.isCompleted && !showHomeConfirm && hadithDialogPhrase == null
 
-                    // 3-lane horizontal carving gesture layer behind the tasbih widget
                     if (overlaysClear) {
                         var accumDragX by remember { mutableFloatStateOf(0f) }
                         Box(
@@ -293,6 +321,7 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                         snapshot = snap,
                         medallionScript = settings.medallionScript,
                         showEnglishMeaning = settings.showEnglishMeaning,
+                        uiScale = settings.uiAndCardScale,
                         flowStreak = flowStreak,
                         noorOrbsCollected = noorOrbsCollected,
                         medallionHitPulseId = medallionHitCounter,
@@ -324,13 +353,14 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                         onEndAndReflectClick = { viewModel.endAndReflectRun() }
                     )
 
-                    // Interactive 3-Beat Visual Guided First Run Coach (non-blocking, sits behind bead hitbox!)
                     if (overlaysClear && isGuidedTourActive) {
                         GuidedFirstRunCoach(
                             active = true,
                             beadCount = snap.totalCount,
                             hasSwipedLane = hasSwipedLaneInTour,
                             beadPosition = settings.beadPosition,
+                            beadHorizontalBias = settings.beadHorizontalBias,
+                            beadVerticalOffset = settings.beadVerticalOffset,
                             onTourComplete = { viewModel.completeGuidedTour() }
                         )
                     }
@@ -338,6 +368,8 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                     if (overlaysClear) {
                         SingleBeadTasbihWidget(
                             beadPosition = settings.beadPosition,
+                            beadHorizontalBias = settings.beadHorizontalBias,
+                            beadVerticalOffset = settings.beadVerticalOffset,
                             beadMaterial = settings.beadMaterial,
                             tapToAdvanceEnabled = settings.tapToAdvanceEnabled,
                             canAdvanceNow = { viewModel.canAdvanceBeadNow() },
@@ -370,8 +402,11 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
             AppDestination.PERSONAL_SANCTUARY -> {
                 SanctuaryHudOverlay(
                     plantedItems = plantedItems,
+                    completedRunsCount = progress.todayCompletedRuns + (progress.lifetimeTotalAdhkar / 33),
                     atmosphere = settings.sanctuaryAtmosphere,
                     onSelectAtmosphere = { atm -> viewModel.setSanctuaryAtmosphere(atm) },
+                    onPlantAtSlot = { slotIdx, type -> viewModel.plantOrReplaceOasisSlot(slotIdx, type) },
+                    onClearSlot = { slotIdx -> viewModel.clearOasisSlot(slotIdx) },
                     onStartPlantGardenRun = { mode -> viewModel.startRun(mode) },
                     onOpenHadith = { viewModel.openHadithDialog() },
                     onNavigate = { dest -> viewModel.navigateTo(dest) }
@@ -401,18 +436,27 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
             }
         }
 
-        // Visual-First 3-Slide Interactive First-Time Onboarding
+        // Live 3D Engine-Driven 4-Step Interactive Onboarding
         if (showOnboarding) {
             OnboardingOverlay(
+                step = onboardingStep,
+                onStepChange = { next -> viewModel.setOnboardingStep(next) },
                 currentSettings = settings,
                 onLiveUpdateSettings = { transform -> viewModel.updateSettings(transform) },
                 onPreviewBeadMaterial = { mat -> viewModel.previewBeadMaterial(mat) },
+                onDemoFlickBead = { speed ->
+                    viewModel.previewBeadMaterial(settings.beadMaterial)
+                    filamentController.triggerBeadLeap(speed)
+                },
+                onDemoSwipeLane = { dir ->
+                    filamentController.shiftLane(dir)
+                },
                 onStartGuidedFirstRun = { viewModel.startGuidedFirstRun() },
                 onExploreCourtyard = { viewModel.dismissOnboarding() }
             )
         }
 
-        // Classy Once-Every-30-Days Warm Support Dialog
+        // Classy Monthly Support & Humble Dua Dialog
         if (showMonthlySupportDialog && !showOnboarding) {
             MonthlySupportDialog(
                 onSupportClick = {

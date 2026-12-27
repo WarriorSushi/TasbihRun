@@ -164,10 +164,42 @@ enum class WorldZone(
     }
 }
 
-enum class BeadPosition(val label: String) {
-    BOTTOM_LEFT("Bottom-Left"),
-    BOTTOM_CENTER("Bottom-Center"),
-    BOTTOM_RIGHT("Bottom-Right")
+enum class BeadPosition(val label: String, val defaultHorizontalBias: Float) {
+    BOTTOM_LEFT("Bottom-Left", 0.14f),
+    BOTTOM_CENTER("Bottom-Center", 0.50f),
+    BOTTOM_RIGHT("Bottom-Right", 0.86f)
+}
+
+enum class AppThemeMode(val label: String) {
+    LIGHT("Light"),
+    DARK("Dark"),
+    SYSTEM("Auto")
+}
+
+enum class RunEnvironmentChoice(
+    val label: String,
+    val subtitle: String,
+    val fixedZone: WorldZone?
+) {
+    AUTO_JOURNEY("All Scenes", "Travels from courtyard to desert, meadow & oasis", null),
+    OPEN_DESERT("Open Desert", "Endless golden sand dunes · Zero pillars", WorldZone.ZONE_3_DESERT_BRIDGE),
+    PALACE_COURTYARD("Courtyard", "Inlaid star-marble & calm reflecting pools", WorldZone.ZONE_1_TWILIGHT_COURTYARD),
+    WILDFLOWER_MEADOW("Meadow", "Rolling green olive hills & terracotta path", WorldZone.ZONE_2_GARDEN_CLOISTER),
+    PALM_OASIS("Palm Oasis", "Date palms & crystal turquoise water", WorldZone.ZONE_4_DAWN_OASIS)
+}
+
+enum class RunWeatherMood(
+    val label: String,
+    val subtitle: String,
+    val fixedSkyProgress: Float?
+) {
+    DYNAMIC_DAWN("Twilight → Dawn", "Stars gradually rise into golden sunrise", null),
+    SUMMER_DAY("Summer Day", "Bright warm sunlit sky", 0.94f),
+    STARLIT_NIGHT("Clear Night", "Crescent moon, stars & warm lanterns", 0.06f),
+    GENTLE_RAIN("Rainy", "Soft falling silver rain & cool mist", 0.16f),
+    WINDY_BREEZE("Windy", "Sweeping desert & courtyard breeze ribbons", 0.36f),
+    SPRING_BLOSSOM("Spring", "Fresh morning light & drifting blossom petals", 0.64f),
+    CRISP_WINTER("Winter", "Cool frost sky & gently drifting snow", 0.14f)
 }
 
 enum class BeadMaterial(
@@ -346,11 +378,17 @@ enum class SanctuaryItemType(
 }
 
 data class UserSettings(
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val beadPosition: BeadPosition = BeadPosition.BOTTOM_RIGHT,
+    val beadHorizontalBias: Float = 0.86f, // 0.0 = left .. 0.5 = center .. 1.0 = right
+    val beadVerticalOffset: Float = 0.38f, // 0.0 = lower .. 1.0 = higher up screen (0.38 = comfortable elevated default!)
     val beadMaterial: BeadMaterial = BeadMaterial.DARK_JADE_BRASS,
     val tapToAdvanceEnabled: Boolean = true,
     val travelerSilhouette: TravelerSilhouette = TravelerSilhouette.MALE_CLOAKED,
     val robePalette: RobePalette = RobePalette.INDIGO_TWILIGHT,
+    val preferredEnvironment: RunEnvironmentChoice = RunEnvironmentChoice.AUTO_JOURNEY,
+    val weatherMood: RunWeatherMood = RunWeatherMood.DYNAMIC_DAWN,
+    val uiAndCardScale: Float = 1.08f, // 0.85f .. 1.45f live font & 3D hovering card scale
     val medallionScript: MedallionScript = MedallionScript.ARABIC_AND_TRANSLITERATION,
     val showEnglishMeaning: Boolean = true,
     val recitationPace: RecitationPace = RecitationPace.NATURAL,

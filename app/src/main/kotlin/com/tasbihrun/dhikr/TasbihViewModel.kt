@@ -16,6 +16,7 @@ import com.tasbihrun.dhikr.domain.RobePalette
 import com.tasbihrun.dhikr.domain.RunCompletionSummary
 import com.tasbihrun.dhikr.domain.RunMode
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
+import com.tasbihrun.dhikr.domain.SanctuaryItemType
 import com.tasbihrun.dhikr.domain.SunnahRunStateMachine
 import com.tasbihrun.dhikr.domain.TravelerSilhouette
 import com.tasbihrun.dhikr.domain.UserSettings
@@ -70,10 +71,16 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
     private val _destination = MutableStateFlow(AppDestination.HOME_HUB)
     val destination: StateFlow<AppDestination> = _destination.asStateFlow()
 
-    // Visual-first 3-slide Onboarding overlay
+    // Visual-first 4-step Live 3D Onboarding overlay
     private val _showOnboarding = MutableStateFlow(false)
     val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
+    private val _onboardingStep = MutableStateFlow(0)
+    val onboardingStep: StateFlow<Int> = _onboardingStep.asStateFlow()
     private var onboardingCheckedFromStore = false
+
+    // Trigger emitted when a user plants a tree/garden on an Oasis plot so Filament plays a live 3D sprout animation!
+    private val _oasisGrowSlotTrigger = MutableStateFlow(-1 to 0L)
+    val oasisGrowSlotTrigger: StateFlow<Pair<Int, Long>> = _oasisGrowSlotTrigger.asStateFlow()
 
     // Interactive 3-beat in-game Guided First Run Coach
     private val _isGuidedTourActive = MutableStateFlow(false)
@@ -182,7 +189,27 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun replayOnboarding() {
+        _onboardingStep.value = 0
         _showOnboarding.value = true
+    }
+
+    fun setOnboardingStep(step: Int) {
+        _onboardingStep.value = step.coerceIn(0, 3)
+    }
+
+    fun plantOrReplaceOasisSlot(slotIndex: Int, itemType: SanctuaryItemType) {
+        val cleanSlot = slotIndex.coerceIn(0, 11)
+        viewModelScope.launch {
+            tasbihRepository.plantOrReplaceAtOasisSlot(cleanSlot, itemType)
+            audioHaptics.onMedallionCollected(isMilestone = true)
+            _oasisGrowSlotTrigger.value = cleanSlot to System.currentTimeMillis()
+        }
+    }
+
+    fun clearOasisSlot(slotIndex: Int) {
+        viewModelScope.launch {
+            tasbihRepository.clearOasisSlot(slotIndex.coerceIn(0, 11))
+        }
     }
 
     fun dismissOnboarding() {

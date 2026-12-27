@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +70,8 @@ private class DepartingBeadAnim(
 @Composable
 fun SingleBeadTasbihWidget(
     beadPosition: BeadPosition,
+    beadHorizontalBias: Float = beadPosition.defaultHorizontalBias,
+    beadVerticalOffset: Float = 0.38f,
     beadMaterial: BeadMaterial,
     tapToAdvanceEnabled: Boolean,
     canAdvanceNow: () -> Boolean,
@@ -148,16 +151,19 @@ fun SingleBeadTasbihWidget(
         }
     }
 
-    val containerAlignment = when (beadPosition) {
-        BeadPosition.BOTTOM_LEFT -> Alignment.BottomStart
-        BeadPosition.BOTTOM_CENTER -> Alignment.BottomCenter
-        BeadPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
-    }
+    // Continuous 2D placement: horizontal bias (0.06..0.94) + comfortable elevated vertical offset (0..1)!
+    val clampedX = beadHorizontalBias.coerceIn(0.06f, 0.94f)
+    val clampedY = beadVerticalOffset.coerceIn(0f, 1f)
+    val containerAlignment = BiasAlignment(
+        horizontalBias = clampedX * 2f - 1f,
+        verticalBias = 1f
+    )
+    val extraBottomLiftDp = (48f + clampedY * 180f).dp
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = containerAlignment
     ) {
         val velocityTracker = remember { VelocityTracker() }
@@ -170,10 +176,11 @@ fun SingleBeadTasbihWidget(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
-                val cordTopY = size.height - 250.dp.toPx()
+                val extraLiftPx = extraBottomLiftDp.toPx()
+                val cordTopY = size.height - 256.dp.toPx() - extraLiftPx
                 val cordBottomY = size.height
-                val restBeadY = size.height - 88.dp.toPx()
-                val dragTravelPx = 150.dp.toPx()
+                val restBeadY = size.height - 96.dp.toPx() - extraLiftPx
+                val dragTravelPx = 148.dp.toPx()
                 val beadRadius = 26.dp.toPx()
                 val fadeExitEndY = cordTopY - 54.dp.toPx()
 
@@ -293,8 +300,9 @@ fun SingleBeadTasbihWidget(
 
             Box(
                 modifier = Modifier
+                    .padding(bottom = extraBottomLiftDp)
                     .width(108.dp)
-                    .height(316.dp)
+                    .height(324.dp)
                     .semantics {
                         contentDescription = "Tasbih Bead Control, slide up fast to sprint or gently to jog"
                         role = Role.Button

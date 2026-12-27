@@ -37,7 +37,8 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     private data class CacheKey(
         val phrase: DhikrPhrase,
         val script: MedallionScript,
-        val showMeaning: Boolean
+        val showMeaning: Boolean,
+        val isDarkCard: Boolean
     )
 
     private val textureCache = mutableMapOf<CacheKey, Texture>()
@@ -210,7 +211,8 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     fun createMedallionVisual(
         phrase: DhikrPhrase,
         script: MedallionScript,
-        showMeaning: Boolean
+        showMeaning: Boolean,
+        isDarkCard: Boolean = false
     ): MedallionVisualEntity {
         val em = EntityManager.get()
         val tm = engine.transformManager
@@ -245,7 +247,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         ))
 
         val cardInst = cardMaterial.createInstance()
-        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning)
+        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning, isDarkCard)
         cardInst.setParameter("albedoTex", tex, cardSampler)
         cardInst.setParameter("glowBoost", 1.02f)
         cardInst.setParameter("opacity", 1.0f)
@@ -296,10 +298,35 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         visual: MedallionVisualEntity,
         phrase: DhikrPhrase,
         script: MedallionScript,
-        showMeaning: Boolean
+        showMeaning: Boolean,
+        isDarkCard: Boolean = false
     ) {
-        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning)
+        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning, isDarkCard)
         visual.frontMatInstance.setParameter("albedoTex", tex, cardSampler)
+    }
+
+    /**
+     * Live-resizes the 3D hovering word card (`0.85x .. 1.45x`) while keeping its bottom diamond notch
+     * pinned seamlessly to the top tip (`y = +1.34m`) of the thin vertical golden stem!
+     */
+    fun applyHoveringCardScale(visual: MedallionVisualEntity, cardScale: Float) {
+        val s = cardScale.coerceIn(0.80f, 1.55f)
+        val w = 2.30f * s
+        val h = 0.86f * s
+        val centerY = 1.33f + h * 0.50f
+        val tm = engine.transformManager
+        val ti = tm.getInstance(visual.frontFaceEntity)
+        if (ti != 0) {
+            tm.setTransform(
+                ti,
+                floatArrayOf(
+                    w, 0f, 0f, 0f,
+                    0f, h, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0f, centerY, 0.02f, 1f
+                )
+            )
+        }
     }
 
     fun destroyMedallionVisual(visual: MedallionVisualEntity) {
@@ -325,9 +352,10 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     private fun getOrCreateHoveringCardTexture(
         phrase: DhikrPhrase,
         script: MedallionScript,
-        showMeaning: Boolean
+        showMeaning: Boolean,
+        isDarkCard: Boolean = false
     ): Texture {
-        val key = CacheKey(phrase, script, showMeaning)
+        val key = CacheKey(phrase, script, showMeaning, isDarkCard)
         textureCache[key]?.let { return it }
 
         val w = 1024
@@ -342,9 +370,8 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val cardRect = RectF(padX, padTop, w - padX, h - padBot)
         val cornerR = 84f
 
-        // 1. Subtle soft contact shadow around the card edge for crisp 3D separation in bright daylight
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x360A101D
+            color = if (isDarkCard) 0x6603060C else 0x360A101D
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(
@@ -354,30 +381,30 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             shadowPaint
         )
 
-        // 2. Solid, Clean, Warm Alabaster-Ivory Card Fill (99% opaque — zero muddy transparency!)
+        val topFill = if (isDarkCard) 0xFF1A2332.toInt() else 0xFFFFFEFA.toInt()
+        val botFill = if (isDarkCard) 0xFF131A26.toInt() else 0xFFF6F0E2.toInt()
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, cardRect.top, 0f, cardRect.bottom,
-                0xFFFFFEFA.toInt(),
-                0xFFF6F0E2.toInt(),
+                topFill,
+                botFill,
                 Shader.TileMode.CLAMP
             )
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(cardRect, cornerR, cornerR, fillPaint)
 
-        // 3. Clean Warm Gold Outer Border + Subtle Inner Rim
+        val borderGold = if (isDarkCard) 0xFFF0B84D.toInt() else 0xFFD69B2E.toInt()
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 7.5f
-            color = 0xFFD69B2E.toInt()
+            color = borderGold
         }
         canvas.drawRoundRect(cardRect, cornerR, cornerR, borderPaint)
 
-        // Small golden anchor diamond at bottom-center where the thin vertical stem joins the card!
         val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = 0xFFD69B2E.toInt()
+            color = borderGold
         }
         val notchY = cardRect.bottom
         val diamond = Path().apply {
@@ -389,7 +416,10 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         }
         canvas.drawPath(diamond, nodePaint)
 
-        // 4. High-Contrast, Razor-Sharp Typography (Deep Slate-Ink #151D28 on Warm Ivory = >15:1 WCAG AAA contrast!)
+        val primaryTextCol = if (isDarkCard) 0xFFF4F7FB.toInt() else 0xFF141C26.toInt()
+        val emeraldTextCol = if (isDarkCard) 0xFF42D6A6.toInt() else 0xFF1C664E.toInt()
+        val secondaryTextCol = if (isDarkCard) 0xFFB8C4D4.toInt() else 0xFF56616E.toInt()
+
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             style = Paint.Style.FILL
@@ -398,30 +428,27 @@ class MedallionBillboardRenderer(private val engine: Engine) {
 
         when (script) {
             MedallionScript.ARABIC_AND_TRANSLITERATION -> {
-                // Top: Large, commanding Arabic calligraphy
-                textPaint.color = 0xFF141C26.toInt()
+                textPaint.color = primaryTextCol
                 textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                 textPaint.isFakeBoldText = true
                 textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxTextW, startSize = 114f)
                 canvas.drawText(phrase.arabic, cx, cardRect.top + 138f, textPaint)
 
-                // Clean minimal hairline divider
                 val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x55C8922A
+                    color = if (isDarkCard) 0x66F0B84D else 0x55C8922A
                     strokeWidth = 3f
                 }
                 canvas.drawLine(cx - 140f, cardRect.top + 174f, cx + 140f, cardRect.top + 174f, divPaint)
 
-                // Bottom: Crystal-clear, bold English phrase (Title Case for instant human readability!)
                 textPaint.isFakeBoldText = false
-                textPaint.color = 0xFF1C664E.toInt() // Deep calm Oasis Emerald for effortless distinction!
+                textPaint.color = emeraldTextCol
                 textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textPaint.textSize = fitTextSize(textPaint, phrase.displayTitle, maxTextW, startSize = 62f)
                 val engY = if (showMeaning) cardRect.top + 240f else cardRect.top + 258f
                 canvas.drawText(phrase.displayTitle, cx, engY, textPaint)
 
                 if (showMeaning) {
-                    textPaint.color = 0xFF56616E.toInt()
+                    textPaint.color = secondaryTextCol
                     textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                     textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 36f)
                     canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 292f, textPaint)
@@ -429,7 +456,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             }
 
             MedallionScript.ARABIC_ONLY -> {
-                textPaint.color = 0xFF141C26.toInt()
+                textPaint.color = primaryTextCol
                 textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                 textPaint.isFakeBoldText = true
                 textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxTextW, startSize = 136f)
@@ -438,7 +465,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
 
                 if (showMeaning) {
                     textPaint.isFakeBoldText = false
-                    textPaint.color = 0xFF4A5562.toInt()
+                    textPaint.color = secondaryTextCol
                     textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                     textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 40f)
                     canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 258f, textPaint)
@@ -446,14 +473,14 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             }
 
             MedallionScript.ENGLISH_ONLY -> {
-                textPaint.color = 0xFF141C26.toInt()
+                textPaint.color = primaryTextCol
                 textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textPaint.textSize = fitTextSize(textPaint, phrase.displayTitle, maxTextW, startSize = 78f)
                 val y = if (showMeaning) cardRect.top + 154f else cardRect.centerY() + 28f
                 canvas.drawText(phrase.displayTitle, cx, y, textPaint)
 
                 if (showMeaning) {
-                    textPaint.color = 0xFF4A5562.toInt()
+                    textPaint.color = secondaryTextCol
                     textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                     textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 42f)
                     canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 244f, textPaint)
