@@ -1,0 +1,306 @@
+{
+  "dhikr_medallion.glb": {
+    "bytes": 7104,
+    "meshes": 1,
+    "skins": 0,
+    "materials": [
+      "MedallionGoldFrame"
+    ],
+    "animations": []
+  },
+  "prop_brass_lantern.glb": {
+    "bytes": 83364,
+    "meshes": 18,
+    "skins": 0,
+    "materials": [
+      "WroughtIron",
+      "AndalusianLimestone",
+      "AntiqueBrass",
+      "LanternGlow"
+    ],
+    "animations": []
+  },
+  "prop_cypress_tree.glb": {
+    "bytes": 105228,
+    "meshes": 1,
+    "skins": 0,
+    "materials": [
+      "TreeBarkWarm",
+      "CypressFoliage"
+    ],
+    "animations": []
+  },
+  "prop_date_palm.glb": {
+    "bytes": 99556,
+    "meshes": 1,
+    "skins": 0,
+    "materials": [
+      "TreeBarkWarm",
+      "PalmFoliage"
+    ],
+    "animations": []
+  },
+  "prop_flower_bed.glb": {
+    "bytes": 173040,
+    "meshes": 8,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestone",
+      "GardenSoil",
+      "OliveFoliage",
+      "Green.001",
+      "Cyan",
+      "Yellow",
+      "Green.003",
+      "Cyan.001",
+      "Yellow.001",
+      "Green.005",
+      "Cyan.002",
+      "Yellow.002"
+    ],
+    "animations": []
+  },
+  "prop_olive_tree.glb": {
+    "bytes": 157884,
+    "meshes": 1,
+    "skins": 0,
+    "materials": [
+      "TreeBarkWarm",
+      "OliveFoliage"
+    ],
+    "animations": []
+  },
+  "prop_tiered_fountain.glb": {
+    "bytes": 74956,
+    "meshes": 8,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestone",
+      "AntiqueBrass",
+      "FountainWater"
+    ],
+    "animations": []
+  },
+  "sanctuary_oasis_courtyard.glb": {
+    "bytes": 933864,
+    "meshes": 257,
+    "skins": 0,
+    "materials": [
+      "MarbleStarFloor",
+      "AndalusianLimestone",
+      "MarbleDiamondFloor",
+      "PoolBasinDark",
+      "MarbleIvoryFloor",
+      "DesertSandDune",
+      "FountainWater"
+    ],
+    "animations": []
+  },
+  "tasbih_bead_amber.glb": {
+    "bytes": 25784,
+    "meshes": 3,
+    "skins": 0,
+    "materials": [
+      "BeadAmber",
+      "AntiqueBrass"
+    ],
+    "animations": []
+  },
+  "tasbih_bead_jade.glb": {
+    "bytes": 25800,
+    "meshes": 3,
+    "skins": 0,
+    "materials": [
+      "BeadJade",
+      "AntiqueBrass"
+    ],
+    "animations": []
+  },
+  "tasbih_bead_obsidian.glb": {
+    "bytes": 25812,
+    "meshes": 3,
+    "skins": 0,
+    "materials": [
+      "BeadObsidian",
+      "AntiqueBrass"
+    ],
+    "animations": []
+  },
+  "tasbih_bead_olive_wood.glb": {
+    "bytes": 102080,
+    "meshes": 3,
+    "skins": 0,
+    "materials": [
+      "OliveWood",
+      "AntiqueBrass"
+    ],
+    "animations": []
+  },
+  "tasbih_bead_pearl.glb": {
+    "bytes": 25800,
+    "meshes": 3,
+    "skins": 0,
+    "materials": [
+      "BeadPearl",
+      "AntiqueBrass"
+    ],
+    "animations": []
+  },
+  "traveler_female.glb": {
+    "bytes": 1048492,
+    "meshes": 9,
+    "skins": 1,
+    "materials": [
+      "TravelerTrim",
+      "TravelerTunic",
+      "TravelerBoots",
+      "HoodShadowVoid",
+      "TravelerCloak"
+    ],
+    "animations": [
+      "Idle",
+      "Jog",
+      "JumpAir",
+      "JumpLand",
+      "JumpStart",
+      "Sprint"
+    ]
+  },
+  "traveler_male.glb": {
+    "bytes": 1057812,
+    "meshes": 9,
+    "skins": 1,
+    "materials": [
+      "TravelerTrim",
+      "TravelerScarf",
+      "TravelerTunic",
+      "TravelerBoots",
+      "HoodShadowVoid",
+      "TravelerCloak"
+    ],
+    "animations": [
+      "Idle",
+      "Jog",
+      "JumpAir",
+      "JumpLand",
+      "JumpStart",
+      "Sprint"
+    ]
+  },
+  "zone1_courtyard_bay.glb": {
+    "bytes": 818328,
+    "meshes": 111,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestoneWarm",
+      "OliveFoliage",
+      "AndalusianLimestone",
+      "AntiqueBrass",
+      "WroughtIron",
+      "LanternGlow",
+      "TreeBarkWarm",
+      "CypressFoliage",
+      "PoolBasinDark",
+      "MarbleStarFloor"
+    ],
+    "animations": []
+  },
+  "zone1_portal_arch.glb": {
+    "bytes": 405172,
+    "meshes": 17,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestone",
+      "AntiqueBrass",
+      "WroughtIron",
+      "LanternGlow"
+    ],
+    "animations": []
+  },
+  "zone2_cloister_bay.glb": {
+    "bytes": 1285540,
+    "meshes": 257,
+    "skins": 0,
+    "materials": [
+      "CypressFoliage",
+      "OliveFoliage",
+      "TreeBarkWarm",
+      "AndalusianLimestone",
+      "AntiqueBrass",
+      "FountainWater",
+      "GardenGrass",
+      "WroughtIron",
+      "LanternGlow",
+      "MarbleDiamondFloor",
+      "AndalusianLimestoneWarm"
+    ],
+    "animations": []
+  },
+  "zone3_desert_bridge_bay.glb": {
+    "bytes": 349500,
+    "meshes": 8,
+    "skins": 0,
+    "materials": [
+      "SandstoneBlocks",
+      "DesertSandDune",
+      "AndalusianLimestone"
+    ],
+    "animations": []
+  },
+  "zone3_monumental_arch.glb": {
+    "bytes": 545084,
+    "meshes": 2,
+    "skins": 0,
+    "materials": [
+      "SandstoneBlocks",
+      "AndalusianLimestone"
+    ],
+    "animations": []
+  },
+  "zone4_domed_pavilion.glb": {
+    "bytes": 1417012,
+    "meshes": 11,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestone",
+      "AndalusianLimestoneWarm",
+      "AntiqueBrass",
+      "MarbleIvoryFloor"
+    ],
+    "animations": []
+  },
+  "zone4_oasis_bay.glb": {
+    "bytes": 646596,
+    "meshes": 53,
+    "skins": 0,
+    "materials": [
+      "OliveFoliage",
+      "AndalusianLimestone",
+      "Green.002",
+      "Cyan",
+      "Yellow",
+      "Green.004",
+      "Cyan.001",
+      "Yellow.001",
+      "Green.006",
+      "Cyan.002",
+      "Yellow.002",
+      "Green.009",
+      "Cyan.003",
+      "Yellow.003",
+      "Green.011",
+      "Cyan.004",
+      "Yellow.004",
+      "Green.013",
+      "Cyan.005",
+      "Yellow.005",
+      "GardenSoil",
+      "AndalusianLimestoneWarm",
+      "TreeBarkWarm",
+      "PalmFoliage",
+      "PoolBasinDark",
+      "MarbleIvoryFloor"
+    ],
+    "animations": []
+  }
+}

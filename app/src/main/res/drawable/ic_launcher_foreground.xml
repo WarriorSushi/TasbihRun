@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Andalusian Horseshoe Arch frame in Warm Gold -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E5BA63"
+        android:strokeWidth="2.8"
+        android:pathData="M34,78 L34,54 A20,20 0,1 1,74 54 L74,78" />
+    <!-- Vertical Golden Tasbih Cord -->
+    <path
+        android:strokeColor="#E8C274"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 L54,82" />
+    <!-- Upward Chevron -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFE29E"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M49,33 L54,27 L59,33" />
+    <!-- Single Jade & Brass Tasbih Bead -->
+    <path
+        android:fillColor="#D9AE5F"
+        android:pathData="M51,45h6v3h-6zM51,64h6v3h-6z" />
+    <path
+        android:fillColor="#1A5A47"
+        android:strokeColor="#E8C274"
+        android:strokeWidth="1.4"
+        android:pathData="M54,47A9,9 0,1 1,54 65A9,9 0,1 1,54 47Z" />
+    <path
+        android:fillColor="#7CD6B3"
+        android:pathData="M51,52A2.5,2.5 0,1 1,51 57A2.5,2.5 0,1 1,51 52Z" />
+</vector>

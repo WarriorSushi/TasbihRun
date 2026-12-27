@@ -1,0 +1,430 @@
+package com.tasbihrun.dhikr.domain
+
+/**
+ * Shared domain contracts for Tasbih Run: Mindful Dhikr.
+ * Read-only shared contract across Audio/Haptics, Data/Compose UI, and Google Filament 3D Engine.
+ */
+
+enum class DhikrPhrase(
+    val id: String,
+    val arabic: String,
+    val transliteration: String,
+    val displayTitle: String,
+    val englishMeaning: String,
+    val reflection: String = "",
+    val whenToRecite: String = "Anytime in calm remembrance"
+) {
+    SUBHANALLAH(
+        id = "subhanallah",
+        arabic = "سُبْحَانَ اللَّهِ",
+        transliteration = "SUBHANALLAH",
+        displayTitle = "SubhanAllah",
+        englishMeaning = "Glory be to Allah — free from all imperfection",
+        reflection = "Declare Allah’s absolute perfection above every worry, flaw, and limitation.",
+        whenToRecite = "33× after every obligatory prayer & before sleep"
+    ),
+    ALHAMDULILLAH(
+        id = "alhamdulillah",
+        arabic = "الْحَمْدُ لِلَّهِ",
+        transliteration = "ALHAMDULILLAH",
+        displayTitle = "Alhamdulillah",
+        englishMeaning = "All praise and gratitude belong to Allah",
+        reflection = "Anchor your heart in thankfulness for every breath, blessing, and mercy.",
+        whenToRecite = "33× after Salah, after meals & throughout the day"
+    ),
+    ALLAHU_AKBAR(
+        id = "allahu_akbar",
+        arabic = "اللَّهُ أَكْبَرُ",
+        transliteration = "ALLAHU AKBAR",
+        displayTitle = "Allahu Akbar",
+        englishMeaning = "Allah is the Greatest — greater than all else",
+        reflection = "Place every concern beneath the majesty and greatness of your Lord.",
+        whenToRecite = "33–34× after Salah & when climbing or beginning anew"
+    ),
+    ASTAGHFIRULLAH(
+        id = "astaghfirullah",
+        arabic = "أَسْتَغْفِرُ اللَّهَ",
+        transliteration = "ASTAGHFIRULLAH",
+        displayTitle = "Astaghfirullah",
+        englishMeaning = "I seek forgiveness from Allah",
+        reflection = "Turn back to Allah’s boundless mercy and let the mist of heaviness clear.",
+        whenToRecite = "Morning, evening, after prayer & up to 100× daily"
+    ),
+    SUBHANALLAHI_WA_BIHAMDIHI(
+        id = "subhanallahi_wa_bihamdihi",
+        arabic = "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ",
+        transliteration = "SUBHANALLAHI WA BIHAMDIHI",
+        displayTitle = "SubhanAllahi wa bihamdihi",
+        englishMeaning = "Glory be to Allah and praise Him",
+        reflection = "Light upon the tongue, heavy on the Scale, and among the most beloved words to Allah.",
+        whenToRecite = "Morning & evening, or 100× daily"
+    ),
+    LA_ILAHA_ILLALLAH(
+        id = "la_ilaha_illallah",
+        arabic = "لَا إِلَٰهَ إِلَّا اللَّهُ",
+        transliteration = "LA ILAHA ILLALLAH",
+        displayTitle = "La ilaha illallah",
+        englishMeaning = "There is no deity worthy of worship except Allah",
+        reflection = "The purest testimony of tawhid — renewing calm certainty in the heart.",
+        whenToRecite = "Anytime — morning, evening & quiet stillness"
+    ),
+    SALAWAT(
+        id = "salawat",
+        arabic = "اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ",
+        transliteration = "ALLAHUMMA SALLI 'ALA MUHAMMAD",
+        displayTitle = "Salawat",
+        englishMeaning = "O Allah, send peace & blessings upon Muhammad ﷺ",
+        reflection = "Honor the Prophet ﷺ — whoever sends one blessing, Allah blesses tenfold.",
+        whenToRecite = "Especially on Fridays, morning & evening"
+    );
+
+    companion object {
+        fun fromId(id: String): DhikrPhrase =
+            entries.firstOrNull { it.id == id } ?: SUBHANALLAH
+    }
+}
+
+enum class RunMode(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val totalTarget: Int?, // null for Endless Serenity
+    val plantsSanctuaryGift: Boolean
+) {
+    TASBIH_FATIMAH(
+        id = "tasbih_fatimah",
+        title = "Tasbih Fatimah",
+        subtitle = "33× SubhanAllah · 33× Alhamdulillah · 34× Allahu Akbar",
+        totalTarget = 100,
+        plantsSanctuaryGift = true
+    ),
+    ALHAMDULILLAH_100(
+        id = "alhamdulillah_100",
+        title = "100× Alhamdulillah",
+        subtitle = "Full 4-zone twilight-to-dawn journey of gratitude",
+        totalTarget = 100,
+        plantsSanctuaryGift = true
+    ),
+    ISTIGHFAR_100(
+        id = "istighfar_100",
+        title = "100× Istighfar",
+        subtitle = "100× Astaghfirullah — night mist clearing into dawn light",
+        totalTarget = 100,
+        plantsSanctuaryGift = true
+    ),
+    PLANT_GARDEN_33(
+        id = "plant_garden_33",
+        title = "Plant a Garden · 33×",
+        subtitle = "33× SubhanAllahi wa bihamdihi — sprouts a Sanctuary tree or lantern",
+        totalTarget = 33,
+        plantsSanctuaryGift = true
+    ),
+    PLANT_GARDEN_100(
+        id = "plant_garden_100",
+        title = "Plant a Garden · 100×",
+        subtitle = "100× SubhanAllahi wa bihamdihi — blooms a Sanctuary oasis gift",
+        totalTarget = 100,
+        plantsSanctuaryGift = true
+    ),
+    ENDLESS_SERENITY(
+        id = "endless_serenity",
+        title = "Endless Serenity",
+        subtitle = "Open, unhurried remembrance with any chosen dhikr",
+        totalTarget = null,
+        plantsSanctuaryGift = false
+    );
+
+    companion object {
+        fun fromId(id: String): RunMode =
+            entries.firstOrNull { it.id == id } ?: TASBIH_FATIMAH
+    }
+}
+
+enum class WorldZone(
+    val index: Int,
+    val title: String,
+    val startProgress: Float,
+    val endProgress: Float
+) {
+    ZONE_1_TWILIGHT_COURTYARD(0, "Twilight Reflecting Courtyard", 0.00f, 0.25f),
+    ZONE_2_GARDEN_CLOISTER(1, "Garden & Fountain Cloister", 0.25f, 0.55f),
+    ZONE_3_DESERT_BRIDGE(2, "Desert Arch Causeway", 0.55f, 0.80f),
+    ZONE_4_DAWN_OASIS(3, "Golden Dawn Oasis", 0.80f, 1.00f);
+
+    companion object {
+        fun forProgress(progress: Float): WorldZone {
+            val p = progress.coerceIn(0f, 1f)
+            return when {
+                p < 0.25f -> ZONE_1_TWILIGHT_COURTYARD
+                p < 0.55f -> ZONE_2_GARDEN_CLOISTER
+                p < 0.80f -> ZONE_3_DESERT_BRIDGE
+                else -> ZONE_4_DAWN_OASIS
+            }
+        }
+    }
+}
+
+enum class BeadPosition(val label: String) {
+    BOTTOM_LEFT("Bottom-Left"),
+    BOTTOM_CENTER("Bottom-Center"),
+    BOTTOM_RIGHT("Bottom-Right")
+}
+
+enum class BeadMaterial(
+    val label: String,
+    val primaryColorHex: Long,
+    val secondaryColorHex: Long,
+    val highlightColorHex: Long,
+    val capMetalHex: Long,
+    val glbAssetName: String
+) {
+    DARK_JADE_BRASS(
+        label = "Dark Jade & Brass",
+        primaryColorHex = 0xFF164A3BL,
+        secondaryColorHex = 0xFF0A261EL,
+        highlightColorHex = 0xFF6CC4A1L,
+        capMetalHex = 0xFFD9AE5FL,
+        glbAssetName = "models/tasbih_bead_jade.glb"
+    ),
+    OLIVE_WOOD(
+        label = "Olive Wood",
+        primaryColorHex = 0xFF7D5632L,
+        secondaryColorHex = 0xFF472E17L,
+        highlightColorHex = 0xFFC79A6BL,
+        capMetalHex = 0xFFC69C53L,
+        glbAssetName = "models/tasbih_bead_olive_wood.glb"
+    ),
+    MATTE_OBSIDIAN(
+        label = "Matte Obsidian",
+        primaryColorHex = 0xFF23262EL,
+        secondaryColorHex = 0xFF101217L,
+        highlightColorHex = 0xFF687086L,
+        capMetalHex = 0xFFC8A668L,
+        glbAssetName = "models/tasbih_bead_obsidian.glb"
+    ),
+    PEARL_CERAMIC(
+        label = "Pearl Ceramic",
+        primaryColorHex = 0xFFEAE2D3L,
+        secondaryColorHex = 0xFFB8AC99L,
+        highlightColorHex = 0xFFFFFFFFL,
+        capMetalHex = 0xFFD7AF63L,
+        glbAssetName = "models/tasbih_bead_pearl.glb"
+    ),
+    WARM_AMBER(
+        label = "Warm Amber",
+        primaryColorHex = 0xFFD4831FL,
+        secondaryColorHex = 0xFF7D4107L,
+        highlightColorHex = 0xFFFFDFA0L,
+        capMetalHex = 0xFFE2B86BL,
+        glbAssetName = "models/tasbih_bead_amber.glb"
+    )
+}
+
+enum class TravelerSilhouette(
+    val label: String,
+    val glbAssetName: String
+) {
+    MALE_CLOAKED(
+        label = "Male Cloaked Traveler",
+        glbAssetName = "models/traveler_male.glb"
+    ),
+    FEMALE_MODEST_ABAYA(
+        label = "Female Modest Abaya-Cloak",
+        glbAssetName = "models/traveler_female.glb"
+    )
+}
+
+enum class RobePalette(
+    val label: String,
+    val cloakRgb: FloatArray,
+    val tunicRgb: FloatArray,
+    val trimRgb: FloatArray,
+    val previewColorHex: Long
+) {
+    INDIGO_TWILIGHT(
+        label = "Indigo Twilight",
+        cloakRgb = floatArrayOf(0.23f, 0.31f, 0.50f),
+        tunicRgb = floatArrayOf(0.90f, 0.85f, 0.76f),
+        trimRgb = floatArrayOf(0.90f, 0.74f, 0.40f),
+        previewColorHex = 0xFF334978L
+    ),
+    IVORY_DAWN(
+        label = "Ivory Dawn",
+        cloakRgb = floatArrayOf(0.91f, 0.87f, 0.79f),
+        tunicRgb = floatArrayOf(0.79f, 0.73f, 0.63f),
+        trimRgb = floatArrayOf(0.86f, 0.69f, 0.35f),
+        previewColorHex = 0xFFE8DEC9L
+    ),
+    EMERALD_OASIS(
+        label = "Emerald Oasis",
+        cloakRgb = floatArrayOf(0.12f, 0.30f, 0.25f),
+        tunicRgb = floatArrayOf(0.87f, 0.83f, 0.75f),
+        trimRgb = floatArrayOf(0.84f, 0.67f, 0.36f),
+        previewColorHex = 0xFF1F4D40L
+    ),
+    CRIMSON_DUSK(
+        label = "Pomegranate Dusk",
+        cloakRgb = floatArrayOf(0.44f, 0.14f, 0.22f),
+        tunicRgb = floatArrayOf(0.92f, 0.87f, 0.79f),
+        trimRgb = floatArrayOf(0.93f, 0.76f, 0.38f),
+        previewColorHex = 0xFF702438L
+    )
+}
+
+enum class SanctuaryAtmosphere(
+    val label: String,
+    val worldProgress: Float
+) {
+    GOLDEN_DAWN("Golden Dawn", 0.94f),
+    FAJR_SUNRISE("Fajr Sunrise", 0.66f),
+    STARLIT_TWILIGHT("Starlit Night", 0.08f)
+}
+
+enum class MedallionScript(val label: String) {
+    ARABIC_AND_TRANSLITERATION("Arabic + Transliteration"),
+    ARABIC_ONLY("Arabic Only"),
+    ENGLISH_ONLY("English Transliteration Only")
+}
+
+enum class RecitationPace(
+    val label: String,
+    val subtitle: String,
+    val cooldownMs: Long
+) {
+    UNHURRIED("Unhurried", "~1.5s per bead", 1500L),
+    NATURAL("Natural", "~1.0s per bead", 1000L),
+    BRISK("Brisk", "~0.6s per bead", 600L)
+}
+
+enum class SanctuaryItemType(
+    val id: String,
+    val label: String,
+    val description: String,
+    val glbAssetName: String
+) {
+    DATE_PALM(
+        id = "date_palm",
+        label = "Date Palm",
+        description = "Tall arching oasis palm swaying in golden dawn light",
+        glbAssetName = "models/prop_date_palm.glb"
+    ),
+    OLIVE_TREE(
+        id = "olive_tree",
+        label = "Olive Tree",
+        description = "Blessed silver-leafed olive tree rooted beside the cloister",
+        glbAssetName = "models/prop_olive_tree.glb"
+    ),
+    CYPRESS_TREE(
+        id = "cypress_tree",
+        label = "Andalusian Cypress",
+        description = "Slender evergreen courtyard cypress pointing skyward",
+        glbAssetName = "models/prop_cypress_tree.glb"
+    ),
+    TIERED_FOUNTAIN(
+        id = "tiered_fountain",
+        label = "Tiered Stone Fountain",
+        description = "Carved travertine basin brimming with clear oasis water",
+        glbAssetName = "models/prop_tiered_fountain.glb"
+    ),
+    BRASS_LANTERN(
+        id = "brass_lantern",
+        label = "Warm Brass Lantern",
+        description = "Hand-pierced brass lantern casting warm amber stillness",
+        glbAssetName = "models/prop_brass_lantern.glb"
+    ),
+    FLOWER_BED(
+        id = "flower_bed",
+        label = "Blooming Garden Bed",
+        description = "Fragrant white and rose oasis blossoms along the water channel",
+        glbAssetName = "models/prop_flower_bed.glb"
+    );
+
+    companion object {
+        fun fromId(id: String): SanctuaryItemType =
+            entries.firstOrNull { it.id == id } ?: DATE_PALM
+    }
+}
+
+data class UserSettings(
+    val beadPosition: BeadPosition = BeadPosition.BOTTOM_RIGHT,
+    val beadMaterial: BeadMaterial = BeadMaterial.DARK_JADE_BRASS,
+    val tapToAdvanceEnabled: Boolean = true,
+    val travelerSilhouette: TravelerSilhouette = TravelerSilhouette.MALE_CLOAKED,
+    val robePalette: RobePalette = RobePalette.INDIGO_TWILIGHT,
+    val medallionScript: MedallionScript = MedallionScript.ARABIC_AND_TRANSLITERATION,
+    val showEnglishMeaning: Boolean = true,
+    val recitationPace: RecitationPace = RecitationPace.NATURAL,
+    val endlessChosenDhikr: DhikrPhrase = DhikrPhrase.SUBHANALLAH,
+    val sanctuaryAtmosphere: SanctuaryAtmosphere = SanctuaryAtmosphere.GOLDEN_DAWN,
+    val sfxVolume: Float = 0.85f,
+    val ambienceVolume: Float = 0.55f,
+    val hapticsEnabled: Boolean = true,
+    val hasCompletedOnboarding: Boolean = false,
+    val hasCompletedGuidedTour: Boolean = false,
+    val firstLaunchEpochMillis: Long = 0L,
+    val lastSupportPromptEpochMillis: Long = 0L
+)
+
+data class HadithReminder(
+    val textEnglish: String,
+    val attribution: String,
+    val relatedMode: RunMode? = null,
+    val relatedPhrase: DhikrPhrase? = null,
+    val title: String = "",
+    val virtueHighlight: String = ""
+)
+
+data class ActiveRunSnapshot(
+    val mode: RunMode,
+    val currentDhikr: DhikrPhrase,
+    val stageCount: Int,
+    val stageTarget: Int?, // e.g., 33 in Tasbih Fatimah stage 1, 100 in 100x runs, null in Endless
+    val totalCount: Int,
+    val totalTarget: Int?, // e.g., 100 in Tasbih Fatimah, 33 in Plant Garden 33, null in Endless
+    val stageIndex: Int,   // 0, 1, 2 for Tasbih Fatimah; 0 otherwise
+    val totalStages: Int,  // 3 for Tasbih Fatimah; 1 otherwise
+    val worldProgress: Float, // 0.0f..1.0f across 4 zones (cycles smoothly in Endless mode)
+    val currentZone: WorldZone,
+    val mistFactor: Float, // Special night mist clearing factor (1.0 -> 0.0) for 100x Istighfar
+    val sproutedCount: Int, // Garden sprouts earned so far during Plant a Garden runs
+    val isCompleted: Boolean,
+    val isPaused: Boolean,
+    val elapsedSeconds: Int
+)
+
+data class RunCompletionSummary(
+    val mode: RunMode,
+    val totalAdhkar: Int,
+    val durationSeconds: Int,
+    val phraseBreakdown: Map<DhikrPhrase, Int>,
+    val newlyPlantedItem: SanctuaryItemType?,
+    val hadithReminder: HadithReminder
+)
+
+data class PlantedSanctuaryItem(
+    val id: Long,
+    val itemType: SanctuaryItemType,
+    val slotIndex: Int,
+    val plantedEpochMillis: Long,
+    val sourceRunMode: RunMode
+)
+
+data class DailyProgressSummary(
+    val currentStreakDays: Int,
+    val longestStreakDays: Int,
+    val todayAdhkarCount: Int,
+    val todayCompletedRuns: Int,
+    val lifetimeTotalAdhkar: Int,
+    val lifetimeByPhrase: Map<DhikrPhrase, Int>,
+    val activeEpochDaysLast30: Set<Long>, // LocalDate.toEpochDay() values with >=1 completed run or >=33 adhkar
+    val plantedItemsCount: Int
+)
+
+enum class AppDestination {
+    HOME_HUB,
+    ACTIVE_RUN,
+    COMPLETION_REFLECTION,
+    PERSONAL_SANCTUARY,
+    PROGRESS_STREAKS,
+    SETTINGS
+}
