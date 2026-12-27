@@ -9,8 +9,11 @@ import com.tasbihrun.dhikr.data.UserSettingsRepository
 import com.tasbihrun.dhikr.domain.ActiveRunSnapshot
 import com.tasbihrun.dhikr.domain.AppDestination
 import com.tasbihrun.dhikr.domain.BeadMaterial
+import com.tasbihrun.dhikr.domain.ConstructedOasisTile
 import com.tasbihrun.dhikr.domain.DailyProgressSummary
 import com.tasbihrun.dhikr.domain.DhikrPhrase
+import com.tasbihrun.dhikr.domain.OasisGridCell
+import com.tasbihrun.dhikr.domain.OasisGroundType
 import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
 import com.tasbihrun.dhikr.domain.RobePalette
 import com.tasbihrun.dhikr.domain.RunCompletionSummary
@@ -68,6 +71,16 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
             initialValue = emptyList()
         )
 
+    val constructedOasisTiles: StateFlow<List<ConstructedOasisTile>> =
+        tasbihRepository.constructedOasisTiles.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    private val _debugSeedOverride = MutableStateFlow<Int?>(null)
+    val debugSeedOverride: StateFlow<Int?> = _debugSeedOverride.asStateFlow()
+
     private val _destination = MutableStateFlow(AppDestination.HOME_HUB)
     val destination: StateFlow<AppDestination> = _destination.asStateFlow()
 
@@ -78,9 +91,9 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
     val onboardingStep: StateFlow<Int> = _onboardingStep.asStateFlow()
     private var onboardingCheckedFromStore = false
 
-    // Trigger emitted when a user plants a tree/garden on an Oasis plot so Filament plays a live 3D sprout animation!
-    private val _oasisGrowSlotTrigger = MutableStateFlow(-1 to 0L)
-    val oasisGrowSlotTrigger: StateFlow<Pair<Int, Long>> = _oasisGrowSlotTrigger.asStateFlow()
+    // Trigger emitted when a user builds a tile or plants a tree on an Oasis cell so Filament plays a live 3D sprout animation!
+    private val _oasisGrowCellTrigger = MutableStateFlow<Pair<OasisGridCell?, Long>>(null to 0L)
+    val oasisGrowCellTrigger: StateFlow<Pair<OasisGridCell?, Long>> = _oasisGrowCellTrigger.asStateFlow()
 
     // Interactive 3-beat in-game Guided First Run Coach
     private val _isGuidedTourActive = MutableStateFlow(false)
@@ -197,18 +210,38 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         _onboardingStep.value = step.coerceIn(0, 3)
     }
 
-    fun plantOrReplaceOasisSlot(slotIndex: Int, itemType: SanctuaryItemType) {
-        val cleanSlot = slotIndex.coerceIn(0, 11)
+    fun setDebugSeedOverride(seeds: Int?) {
+        _debugSeedOverride.value = seeds
+    }
+
+    fun buildOasisGroundAtCell(cell: OasisGridCell, groundType: OasisGroundType) {
+        if (cell.isStarterCourtyard) return
         viewModelScope.launch {
-            tasbihRepository.plantOrReplaceAtOasisSlot(cleanSlot, itemType)
-            audioHaptics.onMedallionCollected(isMilestone = true)
-            _oasisGrowSlotTrigger.value = cleanSlot to System.currentTimeMillis()
+            tasbihRepository.buildOrReplaceOasisGround(cell, groundType)
+            audioHaptics.onMedallionCollected(isMilestone = false)
+            _oasisGrowCellTrigger.value = cell to System.currentTimeMillis()
         }
     }
 
-    fun clearOasisSlot(slotIndex: Int) {
+    fun removeOasisGroundAtCell(cell: OasisGridCell) {
+        if (cell.isStarterCourtyard) return
         viewModelScope.launch {
-            tasbihRepository.clearOasisSlot(slotIndex.coerceIn(0, 11))
+            tasbihRepository.removeOasisGroundAndProp(cell)
+        }
+    }
+
+    fun plantOrReplaceOasisCell(cell: OasisGridCell, itemType: SanctuaryItemType) {
+        if (cell.isWaterChannelInStarter || cell.isCentralPavilion) return
+        viewModelScope.launch {
+            tasbihRepository.plantOrReplaceAtOasisCell(cell, itemType)
+            audioHaptics.onMedallionCollected(isMilestone = true)
+            _oasisGrowCellTrigger.value = cell to System.currentTimeMillis()
+        }
+    }
+
+    fun clearOasisPropAtCell(cell: OasisGridCell) {
+        viewModelScope.launch {
+            tasbihRepository.clearOasisPropAtCell(cell)
         }
     }
 

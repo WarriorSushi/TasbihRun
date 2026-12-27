@@ -1,9 +1,14 @@
 package com.tasbihrun.dhikr
 
 import com.tasbihrun.dhikr.domain.AppThemeMode
+import com.tasbihrun.dhikr.domain.AuthenticHadithRepository
 import com.tasbihrun.dhikr.domain.BeadMaterial
+import com.tasbihrun.dhikr.domain.DhikrPhrase
+import com.tasbihrun.dhikr.domain.OasisGridCell
+import com.tasbihrun.dhikr.domain.OasisGroundType
 import com.tasbihrun.dhikr.domain.RobePalette
 import com.tasbihrun.dhikr.domain.RunEnvironmentChoice
+import com.tasbihrun.dhikr.domain.RunMode
 import com.tasbihrun.dhikr.domain.RunWeatherMood
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
 import com.tasbihrun.dhikr.domain.UserSettings
@@ -51,6 +56,49 @@ class UserSettingsAndSupportCadenceTest {
             assertNotNull(mood.fixedSkyProgress)
             assertTrue(mood.fixedSkyProgress!! in 0f..1f)
         }
+    }
+
+    @Test
+    fun allDomainStrings_containZeroEmDashesOrUnicodeArrows() {
+        val bannedChars = listOf('\u2014', '\u2192', '\u2194', '\u2195', '\u2191')
+        fun assertClean(label: String, value: String) {
+            for (ch in bannedChars) {
+                assertFalse("$label should not contain '$ch': $value", value.contains(ch))
+            }
+        }
+        DhikrPhrase.entries.forEach { p ->
+            assertClean(p.name, p.englishMeaning)
+            assertClean(p.name, p.reflection)
+            assertClean(p.name, p.whenToRecite)
+        }
+        RunMode.entries.forEach { m ->
+            assertClean(m.name, m.title)
+            assertClean(m.name, m.subtitle)
+        }
+        RunWeatherMood.entries.forEach { w ->
+            assertClean(w.name, w.label)
+            assertClean(w.name, w.subtitle)
+        }
+        AuthenticHadithRepository.allReminders().forEach { h ->
+            assertClean(h.title, h.textEnglish)
+            assertClean(h.title, h.virtueHighlight)
+        }
+    }
+
+    @Test
+    fun oasisGridCells_roundTripPropAndGroundSlotsAcrossFullDesertGrid() {
+        assertEquals(2, OasisGroundType.entries.size)
+        for (gz in -OasisGridCell.GRID_RADIUS..OasisGridCell.GRID_RADIUS) {
+            for (gx in -OasisGridCell.GRID_RADIUS..OasisGridCell.GRID_RADIUS) {
+                val cell = OasisGridCell(gx, gz)
+                assertEquals(cell, OasisGridCell.fromSlotIndex(cell.toPropSlotIndex()))
+                assertEquals(cell, OasisGridCell.fromSlotIndex(cell.toGroundSlotIndex()))
+            }
+        }
+        assertTrue(OasisGridCell(0, 0).isStarterCourtyard)
+        assertTrue(OasisGridCell(-2, 2).isStarterCourtyard)
+        assertFalse(OasisGridCell(3, 0).isStarterCourtyard)
+        assertFalse(OasisGridCell(-6, 6).isStarterCourtyard)
     }
 
     @Test

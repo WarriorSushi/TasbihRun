@@ -57,7 +57,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,6 +90,8 @@ fun TopRunHud(
     noorOrbsCollected: Int,
     medallionHitPulseId: Long = 0L,
     isGuidedTourActive: Boolean = false,
+    heroTitleFlightActive: Boolean = false,
+    onPhraseCardBoundsChanged: (Rect) -> Unit = {},
     showHomeConfirm: Boolean,
     onHomeClick: () -> Unit,
     onDismissHomeConfirm: () -> Unit,
@@ -143,7 +151,7 @@ fun TopRunHud(
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // 1. Top Row: [Home Circle] — [Full-Width Central Phrase Card] — [Hadith] [Pause]
+            // 1. Top Row: [Home Circle] [Sleek Compact Central Phrase Card] [Hadith] [Pause]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -155,37 +163,43 @@ fun TopRunHud(
                     shadowElevation = 3.dp,
                     border = BorderStroke(1.dp, c.border),
                     onClick = onHomeClick,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Home,
                             contentDescription = "Home",
                             tint = c.inkPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
                 val flash = hitBorderFlash.value
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = c.card,
                     shadowElevation = 3.dp,
                     border = BorderStroke(
-                        width = if (flash > 0.05f) 1.8.dp else 1.dp,
+                        width = if (flash > 0.05f) 2.0.dp else 1.dp,
                         color = if (flash > 0.05f) c.amberGold else c.border
                     ),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { coords ->
+                            onPhraseCardBoundsChanged(coords.boundsInRoot())
+                        }
+                        .alpha(if (heroTitleFlightActive) 0f else 1f)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = snapshot.currentDhikr.displayTitle,
                             color = c.emeraldBrand,
-                            fontSize = (15.5f * scale).sp,
+                            fontSize = (14.5f * scale).sp,
+                            lineHeight = (17.5f * scale).sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             textAlign = TextAlign.Center,
@@ -200,11 +214,11 @@ fun TopRunHud(
                         )
 
                         if (showEnglishMeaning) {
-                            Spacer(modifier = Modifier.height(1.dp))
                             Text(
                                 text = snapshot.currentDhikr.englishMeaning,
                                 color = c.inkSecondary,
-                                fontSize = (11.2f * scale.coerceAtMost(1.25f)).sp,
+                                fontSize = (10.8f * scale.coerceAtMost(1.22f)).sp,
+                                lineHeight = (13.5f * scale.coerceAtMost(1.22f)).sp,
                                 fontWeight = if (c.isDark) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
                                 textAlign = TextAlign.Center,
@@ -218,19 +232,6 @@ fun TopRunHud(
                                     )
                             )
                         }
-
-                        if (snapshot.totalTarget != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { animatedProgress.coerceAtLeast(0.03f) },
-                                color = c.emeraldBrand,
-                                trackColor = c.surfaceSubtle,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.8.dp)
-                                    .clip(CircleShape)
-                            )
-                        }
                     }
                 }
 
@@ -240,14 +241,14 @@ fun TopRunHud(
                     shadowElevation = 3.dp,
                     border = BorderStroke(1.dp, c.border),
                     onClick = onOpenHadithClick,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                             contentDescription = "Hadith & Meaning",
                             tint = c.emeraldBrand,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -258,21 +259,66 @@ fun TopRunHud(
                     shadowElevation = 3.dp,
                     border = BorderStroke(1.dp, c.border),
                     onClick = onPauseClick,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Pause,
                             contentDescription = "Pause",
                             tint = c.inkPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
             }
 
-            // 2. Larger, Bold Counter Badge Directly BELOW the Central Card (`28 / 100`)!
-            Spacer(modifier = Modifier.height(6.dp))
+            // 2. Thicker Luminous Golden Progress Bar BELOW the Card and ABOVE the Counter Pill!
+            if (snapshot.totalTarget != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val fillFrac = animatedProgress.coerceIn(0.04f, 1f)
+                val goldTrackBg = if (c.isDark) Color(0xCC18202D) else Color(0xE8F3ECE0)
+                val goldGradient = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFFC88B1E),
+                        Color(0xFFF0BE49),
+                        Color(0xFFFFE596)
+                    )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .height(9.dp)
+                        .clip(CircleShape)
+                        .background(goldTrackBg)
+                ) {
+                    // Subtle golden outer border
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, c.amberBorder),
+                        modifier = Modifier.fillMaxSize()
+                    ) {}
+                    // Animated 24k golden bar fill with subtle top pearl highlight
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fillFrac)
+                            .height(9.dp)
+                            .clip(CircleShape)
+                            .background(goldGradient)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .align(Alignment.TopCenter)
+                                .background(Color.White.copy(alpha = 0.42f))
+                        )
+                    }
+                }
+            }
+
+            // 3. Larger, Bold Counter Badge Directly BELOW the Golden Progress Bar (`15 / 33`)!
+            Spacer(modifier = Modifier.height(5.dp))
             val flash = hitBorderFlash.value
             Surface(
                 shape = RoundedCornerShape(18.dp),

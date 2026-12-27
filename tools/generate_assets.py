@@ -1391,25 +1391,31 @@ def build_sanctuary_oasis_courtyard():
     reset_scene()
     mats = create_material_library()
 
-    # 1. Rolling Golden Dawn Desert Dunes surrounding the entire oasis out to 68m so 360-degree orbit NEVER sees void!
+    # 1. Wide Buildable Golden Desert Sand Plain (13m..52m) + Rolling Horizon Dunes beyond 52m..96m!
     mesh = bpy.data.meshes.new("SanctuaryHorizonDunes")
     bm = bmesh.new()
-    rings, segs = 10, 40
+    rings, segs = 16, 48
     rgrid = []
     for r in range(rings + 1):
         fr = r / rings
-        rad = 13.0 + fr * 55.0
+        rad = 13.0 + fr * 83.0
         row = []
         for s in range(segs):
             ang = (s / segs) * math.tau
             px = math.cos(ang) * rad
             py = math.sin(ang) * rad
-            dune_wave = (
-                math.sin(ang * 3.0 + fr * 4.2) * 2.2 * fr
-                + math.cos(ang * 5.0 - fr * 3.1) * 1.4 * fr
-                + (fr ** 1.6) * 4.2
-            )
-            pz = -0.55 + dune_wave
+            if rad <= 52.0:
+                # Level golden desert sand plain below Y=0 so players can build Marble & Grass tiles anywhere on the sand!
+                ripple = math.sin(px * 0.25 + py * 0.18) * 0.025 + math.cos(px * 0.14 - py * 0.22) * 0.02
+                pz = -0.14 + ripple
+            else:
+                outer_t = (rad - 52.0) / 44.0
+                dune_wave = (
+                    math.sin(ang * 3.0 + outer_t * 4.2) * 2.4 * outer_t
+                    + math.cos(ang * 5.0 - outer_t * 3.1) * 1.5 * outer_t
+                    + (outer_t ** 1.5) * 5.2
+                )
+                pz = -0.14 + dune_wave
             row.append(bm.verts.new((px, py, pz)))
         rgrid.append(row)
     for r in range(rings):
@@ -1417,6 +1423,9 @@ def build_sanctuary_oasis_courtyard():
             ns = (s + 1) % segs
             bm.faces.new((rgrid[r][s], rgrid[r + 1][s], rgrid[r + 1][ns], rgrid[r][ns]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        if f.normal.z < 0.0:
+            f.normal_flip()
     bm.to_mesh(mesh)
     bm.free()
     dune_obj = bpy.data.objects.new("SanctuaryHorizonDunes", mesh)
@@ -1454,8 +1463,8 @@ def build_sanctuary_oasis_courtyard():
             add_classical_column(f"SancColEW_{side}_{int(col_y)}", side * 12.6, col_y, 3.12, mats["limestone"], 0.22)
         add_box(f"SancCorniceEW_{side}", (0.84, 25.6, 0.28), (side * 12.6, 0.0, 5.52), mats["limestone"], 0.35)
 
-    # South panoramic garden balustrade (low 0.88m classical stone balustrade so the camera has a 100% unobstructed vista into the courtyard!)
-    for bal_x in (-9.0, -3.0, 3.0, 9.0):
+    # South panoramic garden balustrade with open central gateway onto the expandable desert sand!
+    for bal_x in (-9.0, 9.0):
         mesh_b_before = set(bpy.data.objects)
         add_classical_baluster_section(f"SancSouthBal_{int(bal_x)}", 0.0, 0.0, 5.8, mats)
         created_b = [o for o in bpy.data.objects if o not in mesh_b_before]
@@ -1473,6 +1482,31 @@ def build_sanctuary_oasis_courtyard():
         add_box(f"SancCorniceN_{int(bay_x)}", (6.6, 0.84, 0.28), (bay_x, 12.6, 5.52), mats["limestone"], 0.35)
 
     export_glb("sanctuary_oasis_courtyard.glb")
+
+
+def build_oasis_expansion_tiles():
+    """5.4m x 5.4m Expandable Oasis Ground Tiles (Marble Flooring & Lush Garden Grass) for building out onto the desert sand!"""
+    # 1. Marble Flooring Tile (5.4m x 5.4m inlaid Andalusian star-marble terrace with carved limestone curbing)
+    reset_scene()
+    mats = create_material_library()
+    add_box("MarbleTileBase", (5.42, 5.42, 0.24), (0.0, 0.0, -0.10), mats["limestone"], uv_scale=0.40)
+    add_box("MarbleTileInlay", (5.08, 5.08, 0.26), (0.0, 0.0, -0.09), mats["marble_star"], uv_scale=0.38)
+    for cx in (-2.54, 2.54):
+        for cy in (-2.54, 2.54):
+            add_box(f"MarbleCorner_{cx}_{cy}", (0.36, 0.36, 0.27), (cx, cy, -0.085), mats["limestone_warm"], uv_scale=0.5)
+    export_glb("oasis_tile_marble.glb")
+
+    # 2. Lush Garden Grass Tile (5.4m x 5.4m sunlit emerald lawn framed by warm limestone garden curbing)
+    reset_scene()
+    mats = create_material_library()
+    lush_lawn_mat = make_pbr_material("OasisLushLawn", base_color=(0.21, 0.50, 0.24, 1.0), roughness=0.72, double_sided=True)
+    gold_blossom_mat = make_pbr_material("LawnWildflowerGold", base_color=(0.95, 0.78, 0.28, 1.0), roughness=0.55)
+    add_box("GrassTileCurb", (5.42, 5.42, 0.24), (0.0, 0.0, -0.10), mats["limestone"], uv_scale=0.40)
+    add_box("GrassTileLawn", (5.02, 5.02, 0.27), (0.0, 0.0, -0.085), lush_lawn_mat, uv_scale=0.35)
+    for idx, (fx, fy) in enumerate(((-2.1, -2.1), (2.1, 2.1), (-2.1, 2.1), (2.1, -2.1))):
+        add_cylinder(f"LawnTuft_{idx}", 0.18, 0.14, 0.08, 7, (fx, fy, 0.06), lush_lawn_mat)
+        add_cylinder(f"LawnBloom_{idx}", 0.07, 0.05, 0.10, 6, (fx + 0.05, fy - 0.04, 0.08), gold_blossom_mat)
+    export_glb("oasis_tile_grass.glb")
 
 
 def build_sanctuary_props():
@@ -1568,7 +1602,14 @@ def validate_and_write_manifest():
 def main():
     import sys
     travelers_only = "--travelers-only" in sys.argv
-    print("=== Building Art-Directed Quaternius UAL Wayfarers & Andalusian World (v4) ===")
+    oasis_only = "--oasis-only" in sys.argv
+    print("=== Building Art-Directed Quaternius UAL Wayfarers & Andalusian World (v5) ===")
+    if oasis_only:
+        build_sanctuary_oasis_courtyard()
+        build_oasis_expansion_tiles()
+        validate_and_write_manifest()
+        print("=== Oasis Assets Done ===")
+        return
     build_heroic_xbot_traveler(is_female=False, out_filename="traveler_male.glb")
     build_heroic_xbot_traveler(is_female=True, out_filename="traveler_female.glb")
     if not travelers_only:
@@ -1581,6 +1622,7 @@ def main():
         build_zone4_domed_pavilion()
         build_dhikr_medallion()
         build_sanctuary_oasis_courtyard()
+        build_oasis_expansion_tiles()
         build_sanctuary_props()
         build_five_tasbih_beads()
     validate_and_write_manifest()

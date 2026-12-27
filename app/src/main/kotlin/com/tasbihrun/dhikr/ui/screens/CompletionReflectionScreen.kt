@@ -252,7 +252,7 @@ fun CompletionReflectionScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "— ${summary.hadithReminder.attribution}",
+                    text = summary.hadithReminder.attribution,
                     style = MaterialTheme.typography.labelSmall,
                     color = c.amberGold,
                     fontWeight = FontWeight.Bold

@@ -92,7 +92,7 @@ fun openOnlinePrivacyPolicy(context: Context) {
 }
 
 /**
- * Classy, warm, 100% solid minimal support card for Settings and Home — includes both
+ * Classy, warm, 100% solid minimal support card for Settings and Home, including both
  * optional "Buy Me a Coffee" AND a humble "Make Dua for Me" button side by side.
  */
 @Composable
@@ -161,7 +161,7 @@ fun TastefulSupportCard(
                 if (duaMode) {
                     Column {
                         Text(
-                            text = "Assalamu Alaikum — please never feel any obligation to donate. If you’d simply like to make a brief, sincere dua for me (Syed Irfan) for forgiveness, peace, and goodness in this world and the Hereafter, that gift means more than anything.",
+                            text = "Assalamu Alaikum. Please never feel any obligation to donate. If you’d simply like to make a brief, sincere dua for me (Syed Irfan) for forgiveness, peace, and goodness in this world and the Hereafter, that gift means more than anything.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.inkSecondary,
                             lineHeight = 19.5.sp
@@ -176,7 +176,7 @@ fun TastefulSupportCard(
                                     showHumbleDuaNote = false
                                     Toast.makeText(
                                         context,
-                                        "JazakAllahu Khairan — may Allah bless you in both worlds.",
+                                        "JazakAllahu Khairan. May Allah bless you in both worlds.",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 },
@@ -340,7 +340,7 @@ fun MonthlySupportDialog(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Assalamu Alaikum — thank you from my heart for using Tasbih Run. You never need to donate anything. If you’d kindly remember me (Syed Irfan, the developer) in a humble dua for forgiveness, barakah, and peace in this world and the Hereafter, that means more to me than any coffee.",
+                            text = "Assalamu Alaikum, thank you from my heart for using Tasbih Run. You never need to donate anything. If you’d kindly remember me (Syed Irfan, the developer) in a humble dua for forgiveness, barakah, and peace in this world and the Hereafter, that means more to me than any coffee.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.inkSecondary,
                             textAlign = TextAlign.Center,
@@ -353,7 +353,7 @@ fun MonthlySupportDialog(
                             onClick = {
                                 Toast.makeText(
                                     context,
-                                    "JazakAllahu Khairan — may Allah grant you goodness in both worlds.",
+                                    "JazakAllahu Khairan. May Allah grant you goodness in both worlds.",
                                     Toast.LENGTH_LONG
                                 ).show()
                                 onDismiss()
@@ -414,7 +414,7 @@ fun MonthlySupportDialog(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "We never charge for Tasbih Run — no ads, no subscriptions, and no locked modes. If this app has brought calm to your month, an optional coffee or a humble dua for the maker (Syed Irfan) in this world and the Hereafter is deeply appreciated.",
+                            text = "We never charge for Tasbih Run: no ads, no subscriptions, and no locked modes. If this app has brought calm to your month, an optional coffee or a humble dua for the maker (Syed Irfan) in this world and the Hereafter is deeply appreciated.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.inkSecondary,
                             textAlign = TextAlign.Center,

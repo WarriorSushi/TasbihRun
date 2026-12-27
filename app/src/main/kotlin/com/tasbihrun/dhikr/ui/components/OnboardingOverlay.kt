@@ -108,7 +108,7 @@ import kotlinx.coroutines.launch
  * - Leaves the upper ~48% of the screen completely open to the LIVE 3D GOOGLE FILAMENT WORLD!
  * - Step 0: Our Promise (Zero Ads, 100% Free, Offline & Private, Zero Music + Light/Dark toggle).
  * - Step 1: Choose Traveler (Male/Female & Robe Color) + Choose Scene & Animated 3D Weather/Season
- *           (Rain, Winter Snow, Spring Petals, Windy, Summer Day, Starlit Night — live in 3D above!).
+ *           (Rain, Winter Snow, Spring Petals, Windy, Summer Day, Starlit Night, live in 3D above!).
  * - Step 2: Live 3D Hovering Card & Font Size Slider (watch the real 3D card & counter scale live!).
  * - Step 3: Real 3D Mocap Running & High-Jump Tutorial (watch your real 3D Wayfarer sprint & leap
  *           into real 3D golden globes above, and try flicking the live bead & swiping lanes!).
@@ -411,7 +411,7 @@ private fun PurePromiseVisualStep() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "A peaceful 3D dhikr companion — simple, private, and free.",
+            text = "A peaceful 3D dhikr companion: simple, private, and free.",
             style = MaterialTheme.typography.bodyMedium,
             color = c.inkSecondary,
             textAlign = TextAlign.Center
@@ -846,9 +846,9 @@ private fun Real3DJumpAndBeadTutorialStep(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                CueRowPill(icon = Icons.Rounded.TouchApp, text = "Slide or tap bead up ↑ to jump")
-                CueRowPill(icon = Icons.Rounded.Speed, text = "Fast flick = Fast 3D sprint")
-                CueRowPill(icon = Icons.Rounded.Swipe, text = "Swipe 3D view ↔ to switch lanes")
+                CueRowPill(icon = Icons.Rounded.TouchApp, text = "Slide bead up to move & hit globes")
+                CueRowPill(icon = Icons.Rounded.Speed, text = "Release early to pause right in place")
+                CueRowPill(icon = Icons.Rounded.Swipe, text = "Swipe 3D view left or right for lanes")
             }
 
             // Right: Live Tactile Tasbih Bead connected directly to the real 3D runner above!

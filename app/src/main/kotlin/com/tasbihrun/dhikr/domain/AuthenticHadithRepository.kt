@@ -25,7 +25,7 @@ class AuthenticHadithRepository {
         private val subhanAllahReminders = listOf(
             HadithReminder(
                 title = "Better Than a Servant",
-                textEnglish = "“When you go to your bed, glorify Allah thirty-three times, praise Him thirty-three times, and magnify Him thirty-four times — that is better for you than a servant.”",
+                textEnglish = "“When you go to your bed, glorify Allah thirty-three times, praise Him thirty-three times, and magnify Him thirty-four times; that is better for you than a servant.”",
                 attribution = "Sahih al-Bukhari 3705 · Sahih Muslim 2727",
                 relatedMode = RunMode.TASBIH_FATIMAH,
                 relatedPhrase = DhikrPhrase.SUBHANALLAH,
@@ -79,7 +79,7 @@ class AuthenticHadithRepository {
         private val allahuAkbarReminders = listOf(
             HadithReminder(
                 title = "The 34th Completion",
-                textEnglish = "“When you go to your bed, say SubhanAllah thirty-three times, Alhamdulillah thirty-three times, and Allahu Akbar thirty-four times — that is better for you than a servant.”",
+                textEnglish = "“When you go to your bed, say SubhanAllah thirty-three times, Alhamdulillah thirty-three times, and Allahu Akbar thirty-four times; that is better for you than a servant.”",
                 attribution = "Sahih al-Bukhari 3705 · Sahih Muslim 2727",
                 relatedMode = RunMode.TASBIH_FATIMAH,
                 relatedPhrase = DhikrPhrase.ALLAHU_AKBAR,
@@ -121,7 +121,7 @@ class AuthenticHadithRepository {
                 attribution = "Sahih al-Bukhari 6406 · Sahih Muslim 2694",
                 relatedMode = RunMode.PLANT_GARDEN_33,
                 relatedPhrase = DhikrPhrase.SUBHANALLAHI_WA_BIHAMDIHI,
-                virtueHighlight = "Beloved to Ar-Rahman — effortless to recite"
+                virtueHighlight = "Beloved to Ar-Rahman and effortless to recite"
             ),
             HadithReminder(
                 title = "Foam of the Sea Forgiven",
@@ -152,7 +152,7 @@ class AuthenticHadithRepository {
             ),
             HadithReminder(
                 title = "Highest Branch of Faith",
-                textEnglish = "“Faith has over seventy — or over sixty — branches, the highest of which is saying ‘La ilaha illallah’.”",
+                textEnglish = "“Faith has over seventy (or over sixty) branches, the highest of which is saying ‘La ilaha illallah’.”",
                 attribution = "Sahih Muslim 35",
                 relatedMode = RunMode.ENDLESS_SERENITY,
                 relatedPhrase = DhikrPhrase.LA_ILAHA_ILLALLAH,
@@ -192,7 +192,7 @@ class AuthenticHadithRepository {
                 textEnglish = "“I am as My servant thinks of Me, and I am with him when he remembers Me. If he remembers Me within himself, I remember him within Myself.”",
                 attribution = "Sahih al-Bukhari 7405 · Sahih Muslim 2675",
                 relatedMode = RunMode.ENDLESS_SERENITY,
-                virtueHighlight = "Hadith Qudsi — quiet private remembrance is answered directly"
+                virtueHighlight = "Hadith Qudsi: quiet private remembrance is answered directly"
             )
         )
 

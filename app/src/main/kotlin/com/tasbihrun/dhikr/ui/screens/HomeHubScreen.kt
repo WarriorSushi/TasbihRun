@@ -1,11 +1,19 @@
 package com.tasbihrun.dhikr.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,8 +41,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Park
@@ -42,8 +52,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Timeline
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,14 +61,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,7 +86,16 @@ import com.tasbihrun.dhikr.domain.RunWeatherMood
 import com.tasbihrun.dhikr.domain.UserSettings
 import com.tasbihrun.dhikr.ui.components.TastefulSupportCard
 import com.tasbihrun.dhikr.ui.theme.TasbihTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalTime
+
+data class HeroRunLaunchInfo(
+    val mode: RunMode,
+    val displayTitle: String,
+    val englishMeaning: String,
+    val startRectInRoot: Rect
+)
 
 private data class TimeOfDaySunnahSuggestion(
     val momentLabel: String,
@@ -87,7 +108,7 @@ private fun resolveTimeOfDaySuggestion(hour: Int): TimeOfDaySunnahSuggestion = w
     in 4..10 -> TimeOfDaySunnahSuggestion(
         momentLabel = "MORNING RECOMMENDATION",
         title = "Plant a Garden · 33 Beads",
-        subtitle = "Start your morning calm and grow 1 tree in My Oasis",
+        subtitle = "Start your morning calm and earn +1 Oasis Seed",
         mode = RunMode.PLANT_GARDEN_33
     )
     in 11..16 -> TimeOfDaySunnahSuggestion(
@@ -110,11 +131,19 @@ private fun resolveTimeOfDaySuggestion(hour: Int): TimeOfDaySunnahSuggestion = w
     )
 }
 
+private fun initialPhraseForMode(mode: RunMode, endlessChosen: DhikrPhrase): DhikrPhrase = when (mode) {
+    RunMode.TASBIH_FATIMAH -> DhikrPhrase.SUBHANALLAH
+    RunMode.ALHAMDULILLAH_100 -> DhikrPhrase.ALHAMDULILLAH
+    RunMode.ISTIGHFAR_100 -> DhikrPhrase.ASTAGHFIRULLAH
+    RunMode.PLANT_GARDEN_33, RunMode.PLANT_GARDEN_100 -> DhikrPhrase.SUBHANALLAHI_WA_BIHAMDIHI
+    RunMode.ENDLESS_SERENITY -> endlessChosen
+}
+
 /**
- * Clean, Minimal Home Hub (Light & Dark Mode):
- * - No permanent Male/Female & Robe Color bar cluttering Home (lives in Onboarding & Settings!).
- * - Optional compact "Scene & Weather" pill lets users switch between Courtyard, Open Desert, Meadow, Oasis,
- *   Day/Night, Rain, Windy, Spring, Winter, or Summer right before starting a run!
+ * Clean, Tactile Home Hub (Light & Dark Mode):
+ * - Always-visible yet 1-tap minimizable "World & Weather" dropdown container with rotating downward chevron.
+ * - Tapping any Dhikr session thickens & highlights the container border to show selection, then launches
+ *   a shared-element hero flight where the Dhikr title flies smoothly upward into the active running HUD!
  */
 @Composable
 fun HomeHubScreen(
@@ -122,6 +151,7 @@ fun HomeHubScreen(
     settings: UserSettings,
     onUpdateSettings: ((UserSettings) -> UserSettings) -> Unit = {},
     onStartRun: (RunMode) -> Unit,
+    onStartRunWithHero: ((HeroRunLaunchInfo) -> Unit)? = null,
     onStartGuidedTourRun: () -> Unit = {},
     onSelectEndlessDhikr: (DhikrPhrase) -> Unit,
     onOpenHadith: (DhikrPhrase?) -> Unit = {},
@@ -131,13 +161,38 @@ fun HomeHubScreen(
     modifier: Modifier = Modifier
 ) {
     val c = TasbihTheme.colors
+    val scope = rememberCoroutineScope()
     var plantGarden100Selected by remember { mutableStateOf(false) }
-    var showScenePicker by remember { mutableStateOf(false) }
+    // Visible by default so users immediately see Scene & Weather choices, yet collapsible with 1 tap!
+    var sceneCardExpanded by remember { mutableStateOf(true) }
+    var selectedLaunchingKey by remember { mutableStateOf<String?>(null) }
     val suggestion = remember { resolveTimeOfDaySuggestion(LocalTime.now().hour) }
 
     val enterProgress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        enterProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+        enterProgress.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+    }
+
+    fun triggerSessionLaunch(key: String, mode: RunMode, cardRect: Rect) {
+        if (selectedLaunchingKey != null) return
+        selectedLaunchingKey = key
+        val phrase = initialPhraseForMode(mode, settings.endlessChosenDhikr)
+        scope.launch {
+            // Brief 185ms tactile beat so the thickened selected border & shape morph register clearly!
+            delay(185L)
+            if (onStartRunWithHero != null && cardRect.width > 0f) {
+                onStartRunWithHero(
+                    HeroRunLaunchInfo(
+                        mode = mode,
+                        displayTitle = phrase.displayTitle,
+                        englishMeaning = phrase.englishMeaning,
+                        startRectInRoot = cardRect
+                    )
+                )
+            } else {
+                onStartRun(mode)
+            }
+        }
     }
 
     Column(
@@ -146,11 +201,11 @@ fun HomeHubScreen(
             .alpha(enterProgress.value)
             .graphicsLayer { translationY = (1f - enterProgress.value) * 14f }
     ) {
-        // 1. Open, Serene 3D Showcase Window (~34% height — zero Male/Female clutter!)
+        // 1. Open, Serene 3D Showcase Window (~28% height)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.34f)
+                .weight(0.28f)
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
@@ -198,40 +253,9 @@ fun HomeHubScreen(
                     )
                 }
             }
-
-            // Quiet, optional 1-tap "Scene & Weather" pill tucked neatly at bottom-right of 3D preview
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = c.card,
-                shadowElevation = 3.dp,
-                border = BorderStroke(1.dp, if (showScenePicker) c.emeraldBrand else c.border),
-                onClick = { showScenePicker = !showScenePicker },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Landscape,
-                        contentDescription = null,
-                        tint = c.emeraldBrand,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "${settings.preferredEnvironment.label} · ${settings.weatherMood.label}",
-                        color = c.inkPrimary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
         }
 
-        // 2. Solid Architectural Sheet (Light Alabaster OR High-Contrast Dark Obsidian!)
+        // 2. Solid Architectural Sheet
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = c.bg,
@@ -239,7 +263,7 @@ fun HomeHubScreen(
             border = BorderStroke(1.dp, c.border),
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.66f)
+                .weight(0.72f)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
@@ -249,77 +273,144 @@ fun HomeHubScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Optional Expandable World & Weather Quick Picker
+                    // Always-Visible Yet Minimizable World & Weather Dropdown Card with Rotating Downward Chevron!
                     item {
-                        AnimatedVisibility(
-                            visible = showScenePicker,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(140))
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (sceneCardExpanded) 180f else 0f,
+                            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+                            label = "sceneDropdownChevron"
+                        )
+                        val cardCorner by animateDpAsState(
+                            targetValue = if (sceneCardExpanded) 20.dp else 16.dp,
+                            animationSpec = tween(220),
+                            label = "sceneDropdownCorner"
+                        )
+                        val borderCol by animateColorAsState(
+                            targetValue = if (sceneCardExpanded) c.emeraldBorder else c.border,
+                            animationSpec = tween(220),
+                            label = "sceneDropdownBorder"
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(cardCorner),
+                            color = c.card,
+                            border = BorderStroke(if (sceneCardExpanded) 1.5.dp else 1.dp, borderCol),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = c.card,
-                                border = BorderStroke(1.dp, c.emeraldBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 4.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = "WHERE WOULD YOU LIKE TO RUN?",
-                                        color = c.emeraldBrand,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.1.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // Interactive Dropdown Header Row
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { sceneCardExpanded = !sceneCardExpanded }
+                                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        RunEnvironmentChoice.entries.forEach { env ->
-                                            val sel = settings.preferredEnvironment == env
-                                            FilterChip(
-                                                selected = sel,
-                                                onClick = { onUpdateSettings { it.copy(preferredEnvironment = env) } },
-                                                label = { Text(env.label, fontSize = 11.5.sp) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = c.emeraldBrand,
-                                                    selectedLabelColor = c.onEmerald,
-                                                    containerColor = c.surfaceSubtle,
-                                                    labelColor = c.inkPrimary
-                                                ),
-                                                border = null
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(c.emeraldSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Landscape,
+                                                contentDescription = null,
+                                                tint = c.emeraldBrand,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = "World & Weather",
+                                                color = c.inkPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "${settings.preferredEnvironment.label} · ${settings.weatherMood.label}",
+                                                color = c.emeraldBrand,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "ATMOSPHERE, WEATHER & SEASON",
-                                        color = c.amberGold,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.1.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = c.surfaceSubtle,
+                                        border = BorderStroke(1.dp, c.border)
                                     ) {
-                                        RunWeatherMood.entries.forEach { mood ->
-                                            val sel = settings.weatherMood == mood
-                                            FilterChip(
-                                                selected = sel,
-                                                onClick = { onUpdateSettings { it.copy(weatherMood = mood) } },
-                                                label = { Text(mood.label, fontSize = 11.5.sp) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = c.amberGold,
-                                                    selectedLabelColor = c.onAmber,
-                                                    containerColor = c.surfaceSubtle,
-                                                    labelColor = c.inkPrimary
-                                                ),
-                                                border = null
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = if (sceneCardExpanded) "Minimize" else "Change",
+                                                color = c.inkSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
                                             )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = if (sceneCardExpanded) "Minimize World & Weather" else "Expand World & Weather",
+                                                tint = c.inkPrimary,
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .graphicsLayer { rotationZ = chevronRotation }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Expandable Scene & Atmosphere Rows
+                                AnimatedVisibility(
+                                    visible = sceneCardExpanded,
+                                    enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 13.dp, end = 13.dp, bottom = 12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            RunEnvironmentChoice.entries.forEach { env ->
+                                                MorphingChoiceChip(
+                                                    label = env.label,
+                                                    selected = settings.preferredEnvironment == env,
+                                                    activeBg = c.emeraldBrand,
+                                                    activeText = c.onEmerald,
+                                                    onClick = { onUpdateSettings { it.copy(preferredEnvironment = env) } }
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(7.dp))
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            RunWeatherMood.entries.forEach { mood ->
+                                                MorphingChoiceChip(
+                                                    label = mood.label,
+                                                    selected = settings.weatherMood == mood,
+                                                    activeBg = c.amberGold,
+                                                    activeText = c.onAmber,
+                                                    onClick = { onUpdateSettings { it.copy(weatherMood = mood) } }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -338,7 +429,7 @@ fun HomeHubScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -365,18 +456,33 @@ fun HomeHubScreen(
                         }
                     }
 
-                    // Recommended Quick-Start Card
+                    // Recommended Quick-Start Card with Thick Selection Border & Hero Fly-Up
                     item {
+                        var bannerRect by remember { mutableStateOf(Rect.Zero) }
+                        val isSelected = selectedLaunchingKey == "recommended"
+                        val borderW by animateDpAsState(
+                            targetValue = if (isSelected) 3.5.dp else 0.dp,
+                            animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                            label = "recBorderW"
+                        )
+                        val cornerR by animateDpAsState(
+                            targetValue = if (isSelected) 24.dp else 20.dp,
+                            animationSpec = tween(180),
+                            label = "recCorner"
+                        )
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(cornerR),
                             color = c.emeraldBrand,
-                            onClick = { onStartRun(suggestion.mode) },
-                            modifier = Modifier.fillMaxWidth()
+                            border = if (borderW > 0.dp) BorderStroke(borderW, c.amberGold) else null,
+                            onClick = { triggerSessionLaunch("recommended", suggestion.mode, bannerRect) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { bannerRect = it.boundsInRoot() }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -403,23 +509,23 @@ fun HomeHubScreen(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = c.card
+                                    shape = RoundedCornerShape(if (isSelected) 18.dp else 14.dp),
+                                    color = if (isSelected) c.amberGold else c.card
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
                                         Icon(
-                                            Icons.Rounded.PlayArrow,
+                                            if (isSelected) Icons.Rounded.Check else Icons.Rounded.PlayArrow,
                                             contentDescription = "Start",
-                                            tint = c.emeraldBrand,
+                                            tint = if (isSelected) c.onAmber else c.emeraldBrand,
                                             modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
                                         Text(
-                                            text = "Start",
-                                            color = c.emeraldBrand,
+                                            text = if (isSelected) "Opening" else "Start",
+                                            color = if (isSelected) c.onAmber else c.emeraldBrand,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
@@ -435,7 +541,7 @@ fun HomeHubScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = c.inkSecondary,
                             letterSpacing = 1.2.sp,
-                            modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                            modifier = Modifier.padding(top = 3.dp, start = 2.dp)
                         )
                     }
 
@@ -447,22 +553,42 @@ fun HomeHubScreen(
                             plainSubtitle = "Glory to Allah · Praise to Allah · Allah is Greatest",
                             badgeBg = c.amberSoft,
                             badgeText = c.amberGold,
-                            onClick = { onStartRun(RunMode.TASBIH_FATIMAH) }
+                            isSelected = selectedLaunchingKey == "fatimah",
+                            onClick = { rect -> triggerSessionLaunch("fatimah", RunMode.TASBIH_FATIMAH, rect) }
                         )
                     }
 
                     item {
+                        var gardenRect by remember { mutableStateOf(Rect.Zero) }
                         val chosenGardenMode = if (plantGarden100Selected) {
                             RunMode.PLANT_GARDEN_100
                         } else {
                             RunMode.PLANT_GARDEN_33
                         }
+                        val isSelected = selectedLaunchingKey == "garden"
+                        val borderW by animateDpAsState(
+                            targetValue = if (isSelected) 3.2.dp else 1.2.dp,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "gardenBorderW"
+                        )
+                        val cornerR by animateDpAsState(
+                            targetValue = if (isSelected) 24.dp else 18.dp,
+                            animationSpec = tween(180),
+                            label = "gardenCorner"
+                        )
+                        val bgCol by animateColorAsState(
+                            targetValue = if (isSelected) c.emeraldSoft else c.card,
+                            animationSpec = tween(180),
+                            label = "gardenBg"
+                        )
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = c.card,
-                            border = BorderStroke(1.dp, c.emeraldBorder),
-                            onClick = { onStartRun(chosenGardenMode) },
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(cornerR),
+                            color = bgCol,
+                            border = BorderStroke(borderW, if (isSelected) c.emeraldBrand else c.emeraldBorder),
+                            onClick = { triggerSessionLaunch("garden", chosenGardenMode, gardenRect) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { gardenRect = it.boundsInRoot() }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                                 Row(
@@ -484,7 +610,7 @@ fun HomeHubScreen(
                                                 color = c.emeraldSoft
                                             ) {
                                                 Text(
-                                                    text = "+1 Oasis Seed",
+                                                    text = if (plantGarden100Selected) "+2 Oasis Seeds" else "+1 Oasis Seed",
                                                     color = c.emeraldBrand,
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -507,33 +633,27 @@ fun HomeHubScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    PlayCircleIcon(tintBg = c.emeraldBrand, iconTint = c.onEmerald)
+                                    PlayCircleIcon(
+                                        tintBg = if (isSelected) c.amberGold else c.emeraldBrand,
+                                        iconTint = if (isSelected) c.onAmber else c.onEmerald,
+                                        isSelected = isSelected
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
+                                    MorphingChoiceChip(
+                                        label = "33 Beads (Quick)",
                                         selected = !plantGarden100Selected,
-                                        onClick = { plantGarden100Selected = false },
-                                        label = { Text("33 Beads (Quick)", fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = c.emeraldBrand,
-                                            selectedLabelColor = c.onEmerald,
-                                            containerColor = c.surfaceSubtle,
-                                            labelColor = c.inkPrimary
-                                        ),
-                                        border = null
+                                        activeBg = c.emeraldBrand,
+                                        activeText = c.onEmerald,
+                                        onClick = { plantGarden100Selected = false }
                                     )
-                                    FilterChip(
+                                    MorphingChoiceChip(
+                                        label = "100 Beads (Full)",
                                         selected = plantGarden100Selected,
-                                        onClick = { plantGarden100Selected = true },
-                                        label = { Text("100 Beads (Full)", fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = c.emeraldBrand,
-                                            selectedLabelColor = c.onEmerald,
-                                            containerColor = c.surfaceSubtle,
-                                            labelColor = c.inkPrimary
-                                        ),
-                                        border = null
+                                        activeBg = c.emeraldBrand,
+                                        activeText = c.onEmerald,
+                                        onClick = { plantGarden100Selected = true }
                                     )
                                 }
                             }
@@ -548,7 +668,8 @@ fun HomeHubScreen(
                             plainSubtitle = DhikrPhrase.ALHAMDULILLAH.englishMeaning,
                             badgeBg = c.surfaceSubtle,
                             badgeText = c.inkPrimary,
-                            onClick = { onStartRun(RunMode.ALHAMDULILLAH_100) }
+                            isSelected = selectedLaunchingKey == "alhamdulillah",
+                            onClick = { rect -> triggerSessionLaunch("alhamdulillah", RunMode.ALHAMDULILLAH_100, rect) }
                         )
                     }
 
@@ -560,17 +681,37 @@ fun HomeHubScreen(
                             plainSubtitle = "${DhikrPhrase.ASTAGHFIRULLAH.englishMeaning} · Morning mist clears as you count",
                             badgeBg = c.surfaceSubtle,
                             badgeText = c.inkPrimary,
-                            onClick = { onStartRun(RunMode.ISTIGHFAR_100) }
+                            isSelected = selectedLaunchingKey == "istighfar",
+                            onClick = { rect -> triggerSessionLaunch("istighfar", RunMode.ISTIGHFAR_100, rect) }
                         )
                     }
 
                     item {
+                        var endlessRect by remember { mutableStateOf(Rect.Zero) }
+                        val isSelected = selectedLaunchingKey == "endless"
+                        val borderW by animateDpAsState(
+                            targetValue = if (isSelected) 3.2.dp else 1.dp,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "endlessBorderW"
+                        )
+                        val cornerR by animateDpAsState(
+                            targetValue = if (isSelected) 24.dp else 18.dp,
+                            animationSpec = tween(180),
+                            label = "endlessCorner"
+                        )
+                        val bgCol by animateColorAsState(
+                            targetValue = if (isSelected) c.emeraldSoft else c.card,
+                            animationSpec = tween(180),
+                            label = "endlessBg"
+                        )
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = c.card,
-                            border = BorderStroke(1.dp, c.border),
-                            onClick = { onStartRun(RunMode.ENDLESS_SERENITY) },
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(cornerR),
+                            color = bgCol,
+                            border = BorderStroke(borderW, if (isSelected) c.emeraldBrand else c.border),
+                            onClick = { triggerSessionLaunch("endless", RunMode.ENDLESS_SERENITY, endlessRect) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { endlessRect = it.boundsInRoot() }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                                 Row(
@@ -608,7 +749,11 @@ fun HomeHubScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    PlayCircleIcon(tintBg = c.emeraldBrand, iconTint = c.onEmerald)
+                                    PlayCircleIcon(
+                                        tintBg = if (isSelected) c.amberGold else c.emeraldBrand,
+                                        iconTint = if (isSelected) c.onAmber else c.onEmerald,
+                                        isSelected = isSelected
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(
@@ -618,18 +763,12 @@ fun HomeHubScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     DhikrPhrase.entries.forEach { phrase ->
-                                        val selected = phrase == settings.endlessChosenDhikr
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { onSelectEndlessDhikr(phrase) },
-                                            label = { Text(phrase.displayTitle, fontSize = 11.5.sp) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = c.emeraldBrand,
-                                                selectedLabelColor = c.onEmerald,
-                                                containerColor = c.surfaceSubtle,
-                                                labelColor = c.inkPrimary
-                                            ),
-                                            border = null
+                                        MorphingChoiceChip(
+                                            label = phrase.displayTitle,
+                                            selected = phrase == settings.endlessChosenDhikr,
+                                            activeBg = c.emeraldBrand,
+                                            activeText = c.onEmerald,
+                                            onClick = { onSelectEndlessDhikr(phrase) }
                                         )
                                     }
                                 }
@@ -649,6 +788,53 @@ fun HomeHubScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun MorphingChoiceChip(
+    label: String,
+    selected: Boolean,
+    activeBg: Color,
+    activeText: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = TasbihTheme.colors
+    val corner by animateDpAsState(
+        targetValue = if (selected) 18.dp else 10.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "chipCorner"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) activeBg else c.surfaceSubtle,
+        animationSpec = tween(180),
+        label = "chipBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) activeText else c.inkPrimary,
+        animationSpec = tween(180),
+        label = "chipFg"
+    )
+    val borderW by animateDpAsState(
+        targetValue = if (selected) 1.8.dp else 1.dp,
+        animationSpec = tween(180),
+        label = "chipBorderW"
+    )
+    Surface(
+        shape = RoundedCornerShape(corner),
+        color = bg,
+        border = BorderStroke(borderW, if (selected) activeBg else c.border),
+        onClick = onClick,
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
     }
 }
 
@@ -741,25 +927,55 @@ private fun CleanSessionCard(
     plainSubtitle: String,
     badgeBg: Color,
     badgeText: Color,
-    onClick: () -> Unit
+    isSelected: Boolean = false,
+    onClick: (Rect) -> Unit
 ) {
     val c = TasbihTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    var cardRect by remember { mutableStateOf(Rect.Zero) }
+
+    val active = isSelected || isPressed
+    val borderWidth by animateDpAsState(
+        targetValue = when {
+            isSelected -> 3.2.dp
+            isPressed -> 2.0.dp
+            else -> 1.dp
+        },
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium),
+        label = "sessionBorderW"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isSelected) 24.dp else 18.dp,
+        animationSpec = tween(180),
+        label = "sessionCorner"
+    )
+    val cardBg by animateColorAsState(
+        targetValue = when {
+            isSelected -> c.emeraldSoft
+            isPressed -> c.surfaceSubtle
+            else -> c.card
+        },
+        animationSpec = tween(180),
+        label = "sessionCardBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) c.emeraldBrand else c.border,
+        animationSpec = tween(180),
+        label = "sessionBorderCol"
+    )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isPressed) c.surfaceSubtle else c.card,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isPressed) c.emeraldBrand else c.border
-        ),
+        shape = RoundedCornerShape(cornerRadius),
+        color = cardBg,
+        border = BorderStroke(width = borderWidth, color = borderColor),
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { cardRect = it.boundsInRoot() }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = { onClick(cardRect) }
             )
     ) {
         Row(
@@ -773,7 +989,7 @@ private fun CleanSessionCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = c.inkPrimary,
+                        color = if (isSelected) c.emeraldBrand else c.inkPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -806,22 +1022,35 @@ private fun CleanSessionCard(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            PlayCircleIcon(tintBg = c.emeraldBrand, iconTint = c.onEmerald)
+            PlayCircleIcon(
+                tintBg = if (isSelected) c.amberGold else c.emeraldBrand,
+                iconTint = if (isSelected) c.onAmber else c.onEmerald,
+                isSelected = isSelected
+            )
         }
     }
 }
 
 @Composable
-private fun PlayCircleIcon(tintBg: Color, iconTint: Color) {
+private fun PlayCircleIcon(
+    tintBg: Color,
+    iconTint: Color,
+    isSelected: Boolean = false
+) {
+    val corner by animateDpAsState(
+        targetValue = if (isSelected) 12.dp else 19.dp,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "playIconShape"
+    )
     Box(
         modifier = Modifier
             .size(38.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(corner))
             .background(tintBg),
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Rounded.PlayArrow,
+            imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.PlayArrow,
             contentDescription = "Start Session",
             tint = iconTint,
             modifier = Modifier.size(20.dp)
@@ -873,14 +1102,33 @@ private fun NavTabItem(
     onClick: () -> Unit
 ) {
     val c = TasbihTheme.colors
-    val tint = if (selected) c.emeraldBrand else c.inkSecondary
+    val tint by animateColorAsState(
+        targetValue = if (selected) c.emeraldBrand else c.inkSecondary,
+        animationSpec = tween(180),
+        label = "navTint"
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) c.emeraldSoft else Color.Transparent,
+        animationSpec = tween(180),
+        label = "navBg"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (selected) 18.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "navCorner"
+    )
+    val horizPad by animateDpAsState(
+        targetValue = if (selected) 17.dp else 13.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+        label = "navPad"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) c.emeraldSoft else Color.Transparent)
+            .clip(RoundedCornerShape(corner))
+            .background(pillBg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = horizPad, vertical = 6.dp)
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
         Spacer(modifier = Modifier.height(2.dp))

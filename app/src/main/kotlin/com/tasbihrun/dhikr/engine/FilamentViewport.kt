@@ -12,6 +12,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tasbihrun.dhikr.domain.ConstructedOasisTile
 import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
 import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
@@ -46,6 +47,7 @@ fun FilamentViewport(
     showEnglishMeaning: Boolean,
     sanctuaryAtmosphere: SanctuaryAtmosphere,
     plantedSanctuaryItems: List<PlantedSanctuaryItem>,
+    constructedOasisTiles: List<ConstructedOasisTile> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -91,8 +93,9 @@ fun FilamentViewport(
         )
     }
 
-    LaunchedEffect(plantedSanctuaryItems, sanctuaryAtmosphere) {
+    LaunchedEffect(plantedSanctuaryItems, constructedOasisTiles, sanctuaryAtmosphere) {
         controller.updateSanctuaryItems(plantedSanctuaryItems)
+        controller.updateConstructedOasisTiles(constructedOasisTiles)
         controller.updateSanctuaryAtmosphere(sanctuaryAtmosphere)
     }
 

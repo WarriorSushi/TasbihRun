@@ -29,4 +29,7 @@ interface TasbihDao {
 
     @Query("DELETE FROM sanctuary_items WHERE slotIndex = :slotIndex")
     suspend fun deleteSanctuaryItemAtSlot(slotIndex: Int)
+
+    @Query("DELETE FROM sanctuary_items WHERE slotIndex IN (:slotIndices)")
+    suspend fun deleteSanctuaryItemsAtSlots(slotIndices: List<Int>)
 }

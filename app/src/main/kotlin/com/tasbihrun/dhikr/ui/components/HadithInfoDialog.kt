@@ -355,7 +355,7 @@ fun HadithInfoDialog(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "— ${h.attribution}",
+                                    text = h.attribution,
                                     color = c.amberGold,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold

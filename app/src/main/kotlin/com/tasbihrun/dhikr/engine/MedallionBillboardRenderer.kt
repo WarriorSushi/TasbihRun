@@ -43,6 +43,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
 
     private val textureCache = mutableMapOf<CacheKey, Texture>()
     private val globeAuraTexture: Texture
+    private val globeRimSheenTexture: Texture
     private val stemTexture: Texture
     private val shockwaveTexture: Texture
     private val cardMaterial: Material
@@ -156,6 +157,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         quadIndexBuffer.setBuffer(engine, iBuf)
 
         globeAuraTexture = buildTightGlobeAuraTexture()
+        globeRimSheenTexture = buildArtisticGlobeRimSheenTexture()
         stemTexture = buildThinConnectorStemTexture()
         shockwaveTexture = buildCleanImpactRippleTexture()
     }
@@ -165,9 +167,11 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val frontFaceEntity: Int, // Hovering wide Arabic + English card
         val stemEntity: Int,      // Thin vertical golden connector line from globe -> card
         val haloEntity: Int,      // Tight soft golden aura centered at the 3D globe (0, 0, 0)
+        val rimSheenEntity: Int,  // Crisp pearlescent crescent edge sheen & bronze rim contour on the globe!
         val frontMatInstance: MaterialInstance,
         val stemMatInstance: MaterialInstance,
-        val haloMatInstance: MaterialInstance
+        val haloMatInstance: MaterialInstance,
+        val rimSheenMatInstance: MaterialInstance
     )
 
     class ShockwaveVisualEntity(
@@ -240,10 +244,20 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         // 3. Tight Soft Golden Aura around the tiny 3D Golden Globe at (0, 0, 0)
         val halo = em.create()
         tm.create(halo, tm.getInstance(root), floatArrayOf(
-            0.84f, 0f, 0f, 0f,
-            0f, 0.84f, 0f, 0f,
+            0.92f, 0f, 0f, 0f,
+            0f, 0.92f, 0f, 0f,
             0f, 0f, 1f, 0f,
-            0f, 0f, -0.02f, 1f
+            0f, 0f, -0.03f, 1f
+        ))
+
+        // 4. Artistic Crescent Rim-Sheen & Subtle Bronze Contour framing the 0.20m-radius 3D Golden Globe
+        //    Placed at z = +0.215f so it sits cleanly in front of the sphere silhouette without depth clipping!
+        val rimSheen = em.create()
+        tm.create(rimSheen, tm.getInstance(root), floatArrayOf(
+            0.48f, 0f, 0f, 0f,
+            0f, 0.48f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0.215f, 1f
         ))
 
         val cardInst = cardMaterial.createInstance()
@@ -279,7 +293,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
 
         val haloInst = haloMaterial.createInstance()
         haloInst.setParameter("haloTex", globeAuraTexture, cardSampler)
-        haloInst.setParameter("intensity", 0.82f)
+        haloInst.setParameter("intensity", 0.92f)
 
         RenderableManager.Builder(1)
             .boundingBox(Box(0f, 0f, 0f, 0.5f, 0.5f, 0.05f))
@@ -291,7 +305,22 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             .priority(5)
             .build(engine, halo)
 
-        return MedallionVisualEntity(root, card, stem, halo, cardInst, stemInst, haloInst)
+        val rimInst = cardMaterial.createInstance()
+        rimInst.setParameter("albedoTex", globeRimSheenTexture, cardSampler)
+        rimInst.setParameter("glowBoost", 1.18f)
+        rimInst.setParameter("opacity", 1.0f)
+
+        RenderableManager.Builder(1)
+            .boundingBox(Box(0f, 0f, 0f, 0.32f, 0.32f, 0.05f))
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, quadVertexBuffer, quadIndexBuffer, 0, 6)
+            .material(0, rimInst)
+            .castShadows(false)
+            .receiveShadows(false)
+            .culling(false)
+            .priority(6)
+            .build(engine, rimSheen)
+
+        return MedallionVisualEntity(root, card, stem, halo, rimSheen, cardInst, stemInst, haloInst, rimInst)
     }
 
     fun updateMedallionText(
@@ -333,14 +362,17 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         engine.destroyEntity(visual.frontFaceEntity)
         engine.destroyEntity(visual.stemEntity)
         engine.destroyEntity(visual.haloEntity)
+        engine.destroyEntity(visual.rimSheenEntity)
         engine.destroyEntity(visual.rootEntity)
         EntityManager.get().destroy(visual.frontFaceEntity)
         EntityManager.get().destroy(visual.stemEntity)
         EntityManager.get().destroy(visual.haloEntity)
+        EntityManager.get().destroy(visual.rimSheenEntity)
         EntityManager.get().destroy(visual.rootEntity)
         engine.destroyMaterialInstance(visual.frontMatInstance)
         engine.destroyMaterialInstance(visual.stemMatInstance)
         engine.destroyMaterialInstance(visual.haloMatInstance)
+        engine.destroyMaterialInstance(visual.rimSheenMatInstance)
     }
 
     /**
@@ -541,6 +573,94 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     }
 
     /**
+     * Artistic Jewel Rim-Sheen & Subtle Contrast Ring framing every 3D Golden Globe:
+     * - Delicate warm-bronze outer silhouette edge so the golden globe stands out sharply even against golden sand or bright sky.
+     * - Luminous ivory-champagne crescent sheen sweeping along the upper-left edge + starlight specular pearl!
+     * - Subtle secondary warm-gold rim kiss on the opposite lower-right edge.
+     */
+    private fun buildArtisticGlobeRimSheenTexture(): Texture {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cx = size * 0.5f
+        val cy = size * 0.5f
+        // 0.48m quad -> 1m = 533px; 0.20m globe radius = ~104px
+        val globeR = 104f
+
+        // 1. Subtle deep burnished-umber outer contour ring for crisp silhouette contrast on desert sand & sky
+        val contourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5.5f
+            color = 0x883A2205.toInt()
+        }
+        canvas.drawCircle(cx, cy, globeR + 2.5f, contourPaint)
+
+        // 2. Full 360-degree ultra-fine champagne-gold jewel bezel ring
+        val bezelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = 0xAAFFE69A.toInt()
+        }
+        canvas.drawCircle(cx, cy, globeR - 1.0f, bezelPaint)
+
+        // 3. Soft luminous upper-left crescent glow + razor-sharp pearlescent ivory rim sheen (145 deg -> 272 deg)
+        val arcRect = RectF(cx - (globeR - 4f), cy - (globeR - 4f), cx + (globeR - 4f), cy + (globeR - 4f))
+        val sheenGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 13f
+            strokeCap = Paint.Cap.ROUND
+            color = 0x66FFF4C8
+        }
+        canvas.drawArc(arcRect, 150f, 118f, false, sheenGlowPaint)
+
+        val sheenCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5.6f
+            strokeCap = Paint.Cap.ROUND
+            shader = LinearGradient(
+                cx - globeR, cy + globeR * 0.35f,
+                cx + globeR * 0.15f, cy - globeR,
+                intArrayOf(
+                    0x22FFE8A2,
+                    0xFFFFFEF8.toInt(),
+                    0xFFFFF6D6.toInt(),
+                    0x22FFE8A2
+                ),
+                floatArrayOf(0f, 0.42f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawArc(arcRect, 154f, 110f, false, sheenCorePaint)
+
+        // 4. Crisp specular pearl highlight on the upper-left curvature of the sphere
+        val specX = cx - globeR * 0.48f
+        val specY = cy - globeR * 0.48f
+        val specPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                specX, specY, 24f,
+                intArrayOf(0xEEFFFFFF.toInt(), 0x66FFF3C4, 0x00FFFFFF),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(specX, specY, 24f, specPaint)
+
+        // 5. Delicate warm amber counter-rim reflection on the lower-right edge
+        val counterRect = RectF(cx - (globeR - 5f), cy - (globeR - 5f), cx + (globeR - 5f), cy + (globeR - 5f))
+        val counterSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.8f
+            strokeCap = Paint.Cap.ROUND
+            color = 0xAAFFD46A.toInt()
+        }
+        canvas.drawArc(counterRect, -18f, 76f, false, counterSheenPaint)
+
+        val tex = uploadBitmapToTexture(bmp)
+        bmp.recycle()
+        return tex
+    }
+
+    /**
      * Pure, smooth, tight radial golden aura hugging the tiny 3D globe (ZERO random dots!).
      */
     private fun buildTightGlobeAuraTexture(): Texture {
@@ -635,6 +755,7 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         textureCache.values.forEach { engine.destroyTexture(it) }
         textureCache.clear()
         engine.destroyTexture(globeAuraTexture)
+        engine.destroyTexture(globeRimSheenTexture)
         engine.destroyTexture(stemTexture)
         engine.destroyTexture(shockwaveTexture)
         engine.destroyVertexBuffer(quadVertexBuffer)

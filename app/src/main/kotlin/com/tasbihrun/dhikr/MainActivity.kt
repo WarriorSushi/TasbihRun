@@ -10,9 +10,27 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,13 +38,25 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.tasbihrun.dhikr.domain.AppDestination
 import com.tasbihrun.dhikr.domain.AppThemeMode
@@ -45,12 +75,15 @@ import com.tasbihrun.dhikr.ui.components.TopRunHud
 import com.tasbihrun.dhikr.ui.components.openBuyMeACoffee
 import com.tasbihrun.dhikr.ui.components.openOnlinePrivacyPolicy
 import com.tasbihrun.dhikr.ui.screens.CompletionReflectionScreen
+import com.tasbihrun.dhikr.ui.screens.HeroRunLaunchInfo
 import com.tasbihrun.dhikr.ui.screens.HomeHubScreen
 import com.tasbihrun.dhikr.ui.screens.ProgressStreaksScreen
 import com.tasbihrun.dhikr.ui.screens.SanctuaryHudOverlay
 import com.tasbihrun.dhikr.ui.screens.SettingsScreen
 import com.tasbihrun.dhikr.ui.theme.TasbihRunTheme
 import com.tasbihrun.dhikr.ui.theme.TasbihTheme
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -99,6 +132,12 @@ class MainActivity : ComponentActivity() {
         val openPrivacy = intent.getBooleanExtra("debug_privacy", false)
         val startGuidedTour = intent.getBooleanExtra("debug_guided_tour", false)
         val forceTheme = intent.getStringExtra("debug_theme")
+        if (intent.hasExtra("debug_oasis_seeds")) {
+            val overrideVal = intent.getIntExtra("debug_oasis_seeds", -1)
+            viewModel.setDebugSeedOverride(if (overrideVal >= 0) overrideVal else null)
+        } else {
+            viewModel.setDebugSeedOverride(null)
+        }
 
         if (!forceTheme.isNullOrBlank()) {
             runCatching { AppThemeMode.valueOf(forceTheme) }.getOrNull()?.let { tm ->
@@ -139,14 +178,19 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    val scope = rememberCoroutineScope()
     val themeColors = TasbihTheme.colors
     val settings by viewModel.settings.collectAsState()
     val progress by viewModel.progressSummary.collectAsState()
     val plantedItems by viewModel.plantedSanctuaryItems.collectAsState()
+    val constructedTiles by viewModel.constructedOasisTiles.collectAsState()
+    val debugSeedOverride by viewModel.debugSeedOverride.collectAsState()
     val destination by viewModel.destination.collectAsState()
     val showOnboarding by viewModel.showOnboarding.collectAsState()
     val onboardingStep by viewModel.onboardingStep.collectAsState()
-    val oasisGrowTrigger by viewModel.oasisGrowSlotTrigger.collectAsState()
+    val oasisGrowCellTrigger by viewModel.oasisGrowCellTrigger.collectAsState()
     val isGuidedTourActive by viewModel.isGuidedTourActive.collectAsState()
     val hasSwipedLaneInTour by viewModel.hasSwipedLaneInTour.collectAsState()
     val showMonthlySupportDialog by viewModel.showMonthlySupportDialog.collectAsState()
@@ -157,8 +201,6 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val noorOrbsCollected by viewModel.noorOrbsCollected.collectAsState()
     val medallionHitCounter by viewModel.medallionHitCounter.collectAsState()
     val completionSummary by viewModel.completionSummary.collectAsState()
-    val leapTrigger by viewModel.leapTriggerCounter.collectAsState()
-    val latestFlickSpeed by viewModel.latestFlickSpeedFactor.collectAsState()
 
     val hostView = LocalView.current
     val useDarkStatusIcons = !themeColors.isDark && !showOnboarding &&
@@ -172,12 +214,27 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     }
 
     var showHomeConfirm by remember { mutableStateOf(false) }
+    var oasisPlayerX by remember { mutableFloatStateOf(0f) }
+    var oasisPlayerZ by remember { mutableFloatStateOf(3.8f) }
+    var sandBoundaryHitStamp by remember { mutableLongStateOf(0L) }
+
+    // Shared-Element Hero Flight State: flies the selected Dhikr title card up from Home into TopRunHud!
+    var activeHeroFlight by remember { mutableStateOf<HeroRunLaunchInfo?>(null) }
+    val heroFlightProgress = remember { Animatable(0f) }
+    var measuredHudCardRect by remember { mutableStateOf(Rect.Zero) }
 
     val filamentController = remember {
         FilamentSceneController(
             context = context,
             onMedallionCollectedCallback = { viewModel.onMedallionCollectedVisualBurst() },
-            onNoorOrbCollectedCallback = { viewModel.onNoorOrbCollected() }
+            onNoorOrbCollectedCallback = { viewModel.onNoorOrbCollected() },
+            onOasisPlayerMovedCallback = { px, pz ->
+                oasisPlayerX = px
+                oasisPlayerZ = pz
+            },
+            onOasisSandBoundaryCallback = {
+                sandBoundaryHitStamp = System.currentTimeMillis()
+            }
         )
     }
 
@@ -187,22 +244,20 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
         }
     }
 
-    LaunchedEffect(leapTrigger) {
-        if (leapTrigger > 0L) {
-            filamentController.triggerBeadLeap(latestFlickSpeed)
-        }
-    }
-
-    LaunchedEffect(oasisGrowTrigger) {
-        val (slotIdx, ts) = oasisGrowTrigger
-        if (slotIdx >= 0 && ts > 0L) {
-            filamentController.triggerOasisSlotGrowAnimation(slotIdx)
+    LaunchedEffect(oasisGrowCellTrigger) {
+        val (cell, ts) = oasisGrowCellTrigger
+        if (cell != null && ts > 0L) {
+            filamentController.triggerOasisCellGrowAnimation(cell)
         }
     }
 
     LaunchedEffect(destination) {
         if (destination != AppDestination.ACTIVE_RUN) {
             showHomeConfirm = false
+            activeHeroFlight = null
+        }
+        if (destination != AppDestination.PERSONAL_SANCTUARY) {
+            filamentController.setOasisJoystick(0f, 0f)
         }
     }
 
@@ -243,6 +298,8 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
         else -> FilamentSceneMode.COURTYARD_PREVIEW
     }
 
+    val heroEase = remember { CubicBezierEasing(0.20f, 0.90f, 0.25f, 1.0f) }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Persistent Edge-to-Edge Google Filament PBR 3D Viewport
         FilamentViewport(
@@ -264,175 +321,281 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
             medallionScript = settings.medallionScript,
             showEnglishMeaning = settings.showEnglishMeaning,
             sanctuaryAtmosphere = settings.sanctuaryAtmosphere,
-            plantedSanctuaryItems = plantedItems
+            plantedSanctuaryItems = plantedItems,
+            constructedOasisTiles = constructedTiles
         )
 
-        // Screen-Specific Compose UI Layer
-        when (destination) {
-            AppDestination.HOME_HUB -> {
-                if (!showOnboarding) {
-                    HomeHubScreen(
-                        progress = progress,
+        // Smooth Cross-Dissolving Screen Layer across Destinations
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+            },
+            label = "screenCrossDissolve"
+        ) { targetDest ->
+            when (targetDest) {
+                AppDestination.HOME_HUB -> {
+                    if (!showOnboarding) {
+                        HomeHubScreen(
+                            progress = progress,
+                            settings = settings,
+                            onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
+                            onStartRun = { mode -> viewModel.startRun(mode) },
+                            onStartRunWithHero = { info ->
+                                activeHeroFlight = info
+                                viewModel.startRun(info.mode)
+                                scope.launch {
+                                    heroFlightProgress.snapTo(0f)
+                                    heroFlightProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 410, easing = heroEase)
+                                    )
+                                    activeHeroFlight = null
+                                }
+                            },
+                            onStartGuidedTourRun = { viewModel.startGuidedFirstRun() },
+                            onSelectEndlessDhikr = { phrase -> viewModel.setEndlessChosenDhikr(phrase) },
+                            onOpenHadith = { phrase -> viewModel.openHadithDialog(phrase) },
+                            onReplayOnboarding = { viewModel.replayOnboarding() },
+                            onSupportClick = { openBuyMeACoffee(context) },
+                            onNavigate = { dest -> viewModel.navigateTo(dest) }
+                        )
+                    }
+                }
+
+                AppDestination.ACTIVE_RUN -> {
+                    val snap = activeRun
+                    if (snap != null) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            val overlaysClear = !snap.isPaused && !snap.isCompleted && !showHomeConfirm && hadithDialogPhrase == null
+
+                            if (overlaysClear) {
+                                var accumDragX by remember { mutableFloatStateOf(0f) }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .pointerInput(Unit) {
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { accumDragX = 0f },
+                                                onHorizontalDrag = { _, dragAmount ->
+                                                    accumDragX += dragAmount
+                                                    if (accumDragX > 64f) {
+                                                        filamentController.shiftLane(1)
+                                                        viewModel.onLaneSwipedInRun()
+                                                        accumDragX = 0f
+                                                    } else if (accumDragX < -64f) {
+                                                        filamentController.shiftLane(-1)
+                                                        viewModel.onLaneSwipedInRun()
+                                                        accumDragX = 0f
+                                                    }
+                                                },
+                                                onDragEnd = { accumDragX = 0f }
+                                            )
+                                        }
+                                )
+                            }
+
+                            TopRunHud(
+                                snapshot = snap,
+                                medallionScript = settings.medallionScript,
+                                showEnglishMeaning = settings.showEnglishMeaning,
+                                uiScale = settings.uiAndCardScale,
+                                flowStreak = flowStreak,
+                                noorOrbsCollected = noorOrbsCollected,
+                                medallionHitPulseId = medallionHitCounter,
+                                isGuidedTourActive = isGuidedTourActive,
+                                heroTitleFlightActive = activeHeroFlight != null,
+                                onPhraseCardBoundsChanged = { rect -> measuredHudCardRect = rect },
+                                showHomeConfirm = showHomeConfirm,
+                                onHomeClick = {
+                                    if (snap.totalCount == 0) {
+                                        viewModel.returnHomeFromRun(saveProgress = false)
+                                    } else {
+                                        if (!snap.isPaused) viewModel.pauseRun()
+                                        showHomeConfirm = true
+                                    }
+                                },
+                                onDismissHomeConfirm = {
+                                    showHomeConfirm = false
+                                    viewModel.resumeRun()
+                                },
+                                onConfirmGoHome = { save ->
+                                    showHomeConfirm = false
+                                    viewModel.returnHomeFromRun(saveProgress = save)
+                                },
+                                onOpenHadithClick = { viewModel.openHadithDialog(snap.currentDhikr) },
+                                onPauseClick = { viewModel.pauseRun() },
+                                onResumeClick = { viewModel.resumeRun() },
+                                onRestartClick = {
+                                    filamentController.resetRunnerTrack()
+                                    viewModel.restartRun()
+                                },
+                                onEndAndReflectClick = { viewModel.endAndReflectRun() }
+                            )
+
+                            if (overlaysClear && isGuidedTourActive) {
+                                GuidedFirstRunCoach(
+                                    active = true,
+                                    beadCount = snap.totalCount,
+                                    hasSwipedLane = hasSwipedLaneInTour,
+                                    beadPosition = settings.beadPosition,
+                                    beadHorizontalBias = settings.beadHorizontalBias,
+                                    beadVerticalOffset = settings.beadVerticalOffset,
+                                    onTourComplete = { viewModel.completeGuidedTour() }
+                                )
+                            }
+
+                            if (overlaysClear) {
+                                SingleBeadTasbihWidget(
+                                    beadPosition = settings.beadPosition,
+                                    beadHorizontalBias = settings.beadHorizontalBias,
+                                    beadVerticalOffset = settings.beadVerticalOffset,
+                                    beadMaterial = settings.beadMaterial,
+                                    tapToAdvanceEnabled = settings.tapToAdvanceEnabled,
+                                    canAdvanceNow = { viewModel.canAdvanceBeadNow() },
+                                    cooldownFractionRemaining = { viewModel.cooldownFractionRemaining() },
+                                    onDragStart = { filamentController.onBeadDragStart() },
+                                    onDragMotion = { frac, vel ->
+                                        viewModel.onBeadDragTick(frac)
+                                        filamentController.onBeadDragMotion(frac, vel)
+                                    },
+                                    onDragReleasedIncomplete = {
+                                        filamentController.onBeadDragReleasedIncomplete()
+                                    },
+                                    onBeadCompletingProgress = { frac ->
+                                        filamentController.onBeadCompletingProgress(frac)
+                                    },
+                                    onBeadAdvanced = { speedFactor ->
+                                        viewModel.onBeadAdvanced(speedFactor)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AppDestination.COMPLETION_REFLECTION -> {
+                    val summary = completionSummary
+                    if (summary != null) {
+                        CompletionReflectionScreen(
+                            summary = summary,
+                            onVisitSanctuary = { viewModel.navigateTo(AppDestination.PERSONAL_SANCTUARY) },
+                            onRunAgain = { viewModel.startRun(summary.mode) },
+                            onSupportClick = { openBuyMeACoffee(context) },
+                            onReturnHome = { viewModel.navigateTo(AppDestination.HOME_HUB) }
+                        )
+                    }
+                }
+
+                AppDestination.PERSONAL_SANCTUARY -> {
+                    SanctuaryHudOverlay(
+                        plantedItems = plantedItems,
+                        constructedTiles = constructedTiles,
+                        totalEarnedSeeds = progress.totalEarnedOasisSeeds,
+                        debugSeedOverride = debugSeedOverride,
+                        playerWorldX = oasisPlayerX,
+                        playerWorldZ = oasisPlayerZ,
+                        sandBoundaryToastTrigger = sandBoundaryHitStamp,
+                        atmosphere = settings.sanctuaryAtmosphere,
+                        onSelectAtmosphere = { atm -> viewModel.setSanctuaryAtmosphere(atm) },
+                        onBuildGroundAtCell = { cell, gt -> viewModel.buildOasisGroundAtCell(cell, gt) },
+                        onRemoveGroundAtCell = { cell -> viewModel.removeOasisGroundAtCell(cell) },
+                        onPlantAtCell = { cell, type -> viewModel.plantOrReplaceOasisCell(cell, type) },
+                        onClearPropAtCell = { cell -> viewModel.clearOasisPropAtCell(cell) },
+                        onJoystickChanged = { jx, jy -> filamentController.setOasisJoystick(jx, jy) },
+                        onZoomOasis = { mult -> filamentController.zoomSanctuaryBy(mult) },
+                        onStartPlantGardenRun = { mode -> viewModel.startRun(mode) },
+                        onOpenHadith = { viewModel.openHadithDialog() },
+                        onNavigate = { dest -> viewModel.navigateTo(dest) }
+                    )
+                }
+
+                AppDestination.PROGRESS_STREAKS -> {
+                    ProgressStreaksScreen(
+                        summary = progress,
+                        onNavigate = { dest -> viewModel.navigateTo(dest) }
+                    )
+                }
+
+                AppDestination.SETTINGS -> {
+                    SettingsScreen(
                         settings = settings,
                         onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
-                        onStartRun = { mode -> viewModel.startRun(mode) },
-                        onStartGuidedTourRun = { viewModel.startGuidedFirstRun() },
-                        onSelectEndlessDhikr = { phrase -> viewModel.setEndlessChosenDhikr(phrase) },
-                        onOpenHadith = { phrase -> viewModel.openHadithDialog(phrase) },
-                        onReplayOnboarding = { viewModel.replayOnboarding() },
-                        onSupportClick = { openBuyMeACoffee(context) },
+                        onPreviewBeadMaterial = { mat -> viewModel.previewBeadMaterial(mat) },
+                        onStartGuidedTour = { viewModel.startGuidedFirstRun() },
+                        onReplayGuide = { viewModel.replayOnboarding() },
+                        onOpenHadith = { viewModel.openHadithDialog() },
+                        onOpenSupport = { openBuyMeACoffee(context) },
+                        onOpenPrivacyPolicy = { viewModel.openPrivacyPolicyDialog() },
+                        onOpenOnlinePrivacyPolicy = { openOnlinePrivacyPolicy(context) },
                         onNavigate = { dest -> viewModel.navigateTo(dest) }
                     )
                 }
             }
+        }
 
-            AppDestination.ACTIVE_RUN -> {
-                val snap = activeRun
-                if (snap != null) {
-                    val overlaysClear = !snap.isPaused && !snap.isCompleted && !showHomeConfirm && hadithDialogPhrase == null
+        // Shared-Element Flying Title Card: morphs & flies smoothly from selected Home session card into TopRunHud!
+        val hero = activeHeroFlight
+        if (hero != null) {
+            val t = heroFlightProgress.value.coerceIn(0f, 1f)
+            val fallbackEndRect = with(density) {
+                val screenW = config.screenWidthDp.dp.toPx()
+                Rect(
+                    left = 60.dp.toPx(),
+                    top = 42.dp.toPx(),
+                    right = screenW - 104.dp.toPx(),
+                    bottom = 86.dp.toPx()
+                )
+            }
+            val endRect = if (measuredHudCardRect.width > 10f) measuredHudCardRect else fallbackEndRect
+            val startRect = hero.startRectInRoot
+            val curLeft = startRect.left + (endRect.left - startRect.left) * t
+            val curTop = startRect.top + (endRect.top - startRect.top) * t
+            val curW = startRect.width + (endRect.width - startRect.width) * t
+            val curH = startRect.height + (endRect.height - startRect.height) * t
+            val curWDp = with(density) { curW.coerceAtLeast(80f).toDp() }
+            val curHDp = with(density) { curH.coerceAtLeast(38f).toDp() }
+            val borderDp = (3.2f + (1.2f - 3.2f) * t).dp
+            val cornerDp = (24f + (18f - 24f) * t).dp
+            val scale = settings.uiAndCardScale.coerceIn(0.85f, 1.45f)
 
-                    if (overlaysClear) {
-                        var accumDragX by remember { mutableFloatStateOf(0f) }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { accumDragX = 0f },
-                                        onHorizontalDrag = { _, dragAmount ->
-                                            accumDragX += dragAmount
-                                            if (accumDragX > 64f) {
-                                                filamentController.shiftLane(1)
-                                                viewModel.onLaneSwipedInRun()
-                                                accumDragX = 0f
-                                            } else if (accumDragX < -64f) {
-                                                filamentController.shiftLane(-1)
-                                                viewModel.onLaneSwipedInRun()
-                                                accumDragX = 0f
-                                            }
-                                        },
-                                        onDragEnd = { accumDragX = 0f }
-                                    )
-                                }
-                        )
-                    }
-
-                    TopRunHud(
-                        snapshot = snap,
-                        medallionScript = settings.medallionScript,
-                        showEnglishMeaning = settings.showEnglishMeaning,
-                        uiScale = settings.uiAndCardScale,
-                        flowStreak = flowStreak,
-                        noorOrbsCollected = noorOrbsCollected,
-                        medallionHitPulseId = medallionHitCounter,
-                        isGuidedTourActive = isGuidedTourActive,
-                        showHomeConfirm = showHomeConfirm,
-                        onHomeClick = {
-                            if (snap.totalCount == 0) {
-                                viewModel.returnHomeFromRun(saveProgress = false)
-                            } else {
-                                if (!snap.isPaused) viewModel.pauseRun()
-                                showHomeConfirm = true
-                            }
-                        },
-                        onDismissHomeConfirm = {
-                            showHomeConfirm = false
-                            viewModel.resumeRun()
-                        },
-                        onConfirmGoHome = { save ->
-                            showHomeConfirm = false
-                            viewModel.returnHomeFromRun(saveProgress = save)
-                        },
-                        onOpenHadithClick = { viewModel.openHadithDialog(snap.currentDhikr) },
-                        onPauseClick = { viewModel.pauseRun() },
-                        onResumeClick = { viewModel.resumeRun() },
-                        onRestartClick = {
-                            filamentController.resetRunnerTrack()
-                            viewModel.restartRun()
-                        },
-                        onEndAndReflectClick = { viewModel.endAndReflectRun() }
+            Surface(
+                shape = RoundedCornerShape(cornerDp),
+                color = themeColors.card,
+                shadowElevation = (8f - 5f * t).dp,
+                border = BorderStroke(borderDp, if (t < 0.7f) themeColors.emeraldBrand else themeColors.border),
+                modifier = Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .width(curWDp)
+                    .height(curHDp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = hero.displayTitle,
+                        color = themeColors.emeraldBrand,
+                        fontSize = (14.5f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
-
-                    if (overlaysClear && isGuidedTourActive) {
-                        GuidedFirstRunCoach(
-                            active = true,
-                            beadCount = snap.totalCount,
-                            hasSwipedLane = hasSwipedLaneInTour,
-                            beadPosition = settings.beadPosition,
-                            beadHorizontalBias = settings.beadHorizontalBias,
-                            beadVerticalOffset = settings.beadVerticalOffset,
-                            onTourComplete = { viewModel.completeGuidedTour() }
-                        )
-                    }
-
-                    if (overlaysClear) {
-                        SingleBeadTasbihWidget(
-                            beadPosition = settings.beadPosition,
-                            beadHorizontalBias = settings.beadHorizontalBias,
-                            beadVerticalOffset = settings.beadVerticalOffset,
-                            beadMaterial = settings.beadMaterial,
-                            tapToAdvanceEnabled = settings.tapToAdvanceEnabled,
-                            canAdvanceNow = { viewModel.canAdvanceBeadNow() },
-                            cooldownFractionRemaining = { viewModel.cooldownFractionRemaining() },
-                            onDragMotion = { frac, vel ->
-                                viewModel.onBeadDragTick(frac)
-                                filamentController.onBeadDragMotion(frac, vel)
-                            },
-                            onBeadAdvanced = { speedFactor ->
-                                viewModel.onBeadAdvanced(speedFactor)
-                            }
+                    if (settings.showEnglishMeaning) {
+                        Text(
+                            text = hero.englishMeaning,
+                            color = themeColors.inkSecondary,
+                            fontSize = (10.8f * scale.coerceAtMost(1.22f)).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
-            }
-
-            AppDestination.COMPLETION_REFLECTION -> {
-                val summary = completionSummary
-                if (summary != null) {
-                    CompletionReflectionScreen(
-                        summary = summary,
-                        onVisitSanctuary = { viewModel.navigateTo(AppDestination.PERSONAL_SANCTUARY) },
-                        onRunAgain = { viewModel.startRun(summary.mode) },
-                        onSupportClick = { openBuyMeACoffee(context) },
-                        onReturnHome = { viewModel.navigateTo(AppDestination.HOME_HUB) }
-                    )
-                }
-            }
-
-            AppDestination.PERSONAL_SANCTUARY -> {
-                SanctuaryHudOverlay(
-                    plantedItems = plantedItems,
-                    completedRunsCount = progress.todayCompletedRuns + (progress.lifetimeTotalAdhkar / 33),
-                    atmosphere = settings.sanctuaryAtmosphere,
-                    onSelectAtmosphere = { atm -> viewModel.setSanctuaryAtmosphere(atm) },
-                    onPlantAtSlot = { slotIdx, type -> viewModel.plantOrReplaceOasisSlot(slotIdx, type) },
-                    onClearSlot = { slotIdx -> viewModel.clearOasisSlot(slotIdx) },
-                    onStartPlantGardenRun = { mode -> viewModel.startRun(mode) },
-                    onOpenHadith = { viewModel.openHadithDialog() },
-                    onNavigate = { dest -> viewModel.navigateTo(dest) }
-                )
-            }
-
-            AppDestination.PROGRESS_STREAKS -> {
-                ProgressStreaksScreen(
-                    summary = progress,
-                    onNavigate = { dest -> viewModel.navigateTo(dest) }
-                )
-            }
-
-            AppDestination.SETTINGS -> {
-                SettingsScreen(
-                    settings = settings,
-                    onUpdateSettings = { transform -> viewModel.updateSettings(transform) },
-                    onPreviewBeadMaterial = { mat -> viewModel.previewBeadMaterial(mat) },
-                    onStartGuidedTour = { viewModel.startGuidedFirstRun() },
-                    onReplayGuide = { viewModel.replayOnboarding() },
-                    onOpenHadith = { viewModel.openHadithDialog() },
-                    onOpenSupport = { openBuyMeACoffee(context) },
-                    onOpenPrivacyPolicy = { viewModel.openPrivacyPolicyDialog() },
-                    onOpenOnlinePrivacyPolicy = { openOnlinePrivacyPolicy(context) },
-                    onNavigate = { dest -> viewModel.navigateTo(dest) }
-                )
             }
         }
 

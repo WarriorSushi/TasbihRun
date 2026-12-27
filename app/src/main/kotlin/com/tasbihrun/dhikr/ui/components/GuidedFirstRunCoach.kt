@@ -115,7 +115,7 @@ fun GuidedFirstRunCoach(
                     border = BorderStroke(1.2.dp, c.amberGold)
                 ) {
                     Text(
-                        text = "Slide bead up ↑ (fast = sprint)",
+                        text = "Slide bead up to move toward globe",
                         color = c.inkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -213,7 +213,7 @@ fun GuidedFirstRunCoach(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Great! Move at your own pace — you can never lose",
+                        text = "Great! Move at your own pace, you can never lose",
                         color = c.inkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

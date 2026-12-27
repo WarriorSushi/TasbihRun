@@ -24,8 +24,11 @@ import com.google.android.filament.gltfio.FilamentInstance
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
+import com.tasbihrun.dhikr.domain.ConstructedOasisTile
 import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
+import com.tasbihrun.dhikr.domain.OasisGridCell
+import com.tasbihrun.dhikr.domain.OasisGroundType
 import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
 import com.tasbihrun.dhikr.domain.RobePalette
 import com.tasbihrun.dhikr.domain.RunEnvironmentChoice
@@ -43,7 +46,9 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class FilamentSceneMode {
     COURTYARD_PREVIEW,
@@ -64,7 +69,9 @@ enum class FilamentSceneMode {
 class FilamentSceneController(
     private val context: Context,
     private val onMedallionCollectedCallback: () -> Unit = {},
-    private val onNoorOrbCollectedCallback: () -> Unit = {}
+    private val onNoorOrbCollectedCallback: () -> Unit = {},
+    private val onOasisPlayerMovedCallback: (Float, Float) -> Unit = { _, _ -> },
+    private val onOasisSandBoundaryCallback: () -> Unit = {}
 ) : Choreographer.FrameCallback {
 
     companion object {
@@ -74,24 +81,24 @@ class FilamentSceneController(
         private const val POOL_PER_ZONE = 13
 
         // World-anchored golden globe spacing along -Z (no teleporting!)
-        private const val FIRST_GLOBE_Z = -6.8f
+        private const val FIRST_GLOBE_Z = -10.2f
         private const val GLOBE_SPACING_Z = 13.5f
         private const val VISIBLE_WORLD_GLOBES = 3
 
-        // 12 Curated Chahar-Bagh Oasis Courtyard Garden Plots (symmetrical around the 4 water channels!)
+        // 12 Curated Chahar-Bagh Oasis Courtyard Garden Plots (legacy index compatibility)
         val OASIS_12_PLOTS = arrayOf(
-            floatArrayOf(-4.2f, -4.4f), // 0: Inner NW
-            floatArrayOf( 4.2f, -4.4f), // 1: Inner NE
-            floatArrayOf(-7.6f, -4.4f), // 2: Outer NW
-            floatArrayOf( 7.6f, -4.4f), // 3: Outer NE
-            floatArrayOf(-4.2f,  4.2f), // 4: Inner SW
-            floatArrayOf( 4.2f,  4.2f), // 5: Inner SE
-            floatArrayOf(-7.6f,  4.2f), // 6: Outer SW
-            floatArrayOf( 7.6f,  4.2f), // 7: Outer SE
-            floatArrayOf(-3.2f, -8.8f), // 8: North Terrace Left
-            floatArrayOf( 3.2f, -8.8f), // 9: North Terrace Right
-            floatArrayOf(-8.8f,  0.0f), // 10: West Promenade
-            floatArrayOf( 8.8f,  0.0f)  // 11: East Promenade
+            floatArrayOf(-4.6f, -4.6f),
+            floatArrayOf( 4.6f, -4.6f),
+            floatArrayOf(-8.6f, -4.6f),
+            floatArrayOf( 8.6f, -4.6f),
+            floatArrayOf(-4.6f,  4.6f),
+            floatArrayOf( 4.6f,  4.6f),
+            floatArrayOf(-8.6f,  4.6f),
+            floatArrayOf( 8.6f,  4.6f),
+            floatArrayOf(-4.6f, -8.6f),
+            floatArrayOf( 4.6f, -8.6f),
+            floatArrayOf(-8.6f, -8.6f),
+            floatArrayOf( 8.6f, -8.6f)
         )
 
         init {
@@ -136,6 +143,8 @@ class FilamentSceneController(
     private var sanctuaryBaseAsset: FilamentAsset? = null
     private var sanctuaryBaseInScene = false
     private val sanctuaryPropPools = mutableMapOf<SanctuaryItemType, AssetPool>()
+    private var oasisMarbleTilePool: AssetPool? = null
+    private var oasisGrassTilePool: AssetPool? = null
 
     private val travelerWrapperEntity: Int = EntityManager.get().create()
     private var maleTravelerAsset: FilamentAsset? = null
@@ -185,12 +194,21 @@ class FilamentSceneController(
     private var smoothedFov = 48.0
     private var landingCamDip = 0f
 
-    // World-anchored globe sequence:
-    // nextUncollectedGlobeIdx = index of the nearest golden globe ahead that hasn't been hit yet.
-    // committedTargetGlobeIdx = highest globe index unlocked by user's bead swipes!
+    // 1:1 Relative Bead-to-Runner Coupling State:
+    // As the bead moves from rest (0.0) to top (1.0), the runner moves proportionally from [beadAnchorRunnerZ]
+    // to [beadTargetGlobeZ], striking the globe at 1.0! If released incomplete, the runner stops right where they are!
     private var nextUncollectedGlobeIdx = 0
-    private var committedTargetGlobeIdx = -1
+    private var beadGestureActive = false
+    private var beadCompletingFlight = false
+    private var beadGestureGlobeIdx = 0
+    private var beadAnchorRunnerZ = 0f
+    private var beadTargetGlobeZ = FIRST_GLOBE_Z
+    private var beadPeakFraction = 0f
+    private var beadCurrentTargetRunnerZ = 0f
     private var inApproachLeap = false
+    private var onboardingAutoFlightActive = false
+    private var onboardingAutoFlightProgress = 0f
+    private var onboardingAutoFlightSpeed = 1.35f
 
     private var burstTimer = -1f
     private var burstX = 0f
@@ -224,14 +242,28 @@ class FilamentSceneController(
     private var appliedSilhouette: TravelerSilhouette? = null
 
     private var plantedItems: List<PlantedSanctuaryItem> = emptyList()
+    private var constructedGroundTiles: Map<OasisGridCell, OasisGroundType> = emptyMap()
     private var sanctuaryAtmosphere: SanctuaryAtmosphere = SanctuaryAtmosphere.GOLDEN_DAWN
-    private var orbitYawRad = 0.24f
+    private var orbitYawRad = 0.28f
     private var targetOrbitYawRad: Float? = null
-    private var orbitPitchRad = 0.42f
-    private var orbitDistance = 15.6f
-    private var growingOasisSlot = -1
+    private var orbitPitchRad = 0.58f
+    private var orbitDistance = 26.5f // Zoomed-out panoramic Oasis vista by default!
+    private var growingOasisCell: OasisGridCell? = null
     private var oasisGrowTimer = 99f
-    private val oasisGrowDuration = 1.40f
+    private val oasisGrowDuration = 1.25f
+
+    // Walkable Oasis Player Character & Virtual Joystick State
+    private var oasisPlayerX = 0f
+    private var oasisPlayerZ = 3.8f
+    private var oasisPlayerYawDeg = 0f
+    private var oasisJoystickX = 0f
+    private var oasisJoystickY = 0f
+    private var oasisCamFocusX = 0f
+    private var oasisCamFocusZ = 0f
+    private var oasisBuildFocusOverrideX: Float? = null
+    private var oasisBuildFocusOverrideZ: Float? = null
+    private var oasisBuildFocusTimer = 0f
+    private var sandBoundaryCooldownSec = 0f
 
     private val tmpMat = FloatArray(16)
     private val tmpMat2 = FloatArray(16)
@@ -370,8 +402,10 @@ class FilamentSceneController(
         zone4DomeAsset = loadSingleAsset("models/zone4_domed_pavilion.glb")
 
         sanctuaryBaseAsset = loadSingleAsset("models/sanctuary_oasis_courtyard.glb")
+        oasisMarbleTilePool = loadInstancedPool(OasisGroundType.MARBLE_FLOOR.glbAssetName, 72)
+        oasisGrassTilePool = loadInstancedPool(OasisGroundType.GARDEN_GRASS.glbAssetName, 72)
         for (type in SanctuaryItemType.entries) {
-            loadInstancedPool(type.glbAssetName, 12)?.let { pool ->
+            loadInstancedPool(type.glbAssetName, 24)?.let { pool ->
                 sanctuaryPropPools[type] = pool
             }
         }
@@ -402,15 +436,16 @@ class FilamentSceneController(
     }
 
     private fun patchGoldenGlobeMaterials(instances: List<FilamentInstance>) {
-        val goldBaseLin = Colors.toLinear(Colors.RgbType.SRGB, 1.0f, 0.80f, 0.24f)
-        val goldEmissiveLin = Colors.toLinear(Colors.RgbType.SRGB, 0.98f, 0.72f, 0.16f)
+        // Rich, mirror-polished 24k burnished gold with crisp specular contrast between sunlit & shaded sides!
+        val goldBaseLin = Colors.toLinear(Colors.RgbType.SRGB, 1.0f, 0.75f, 0.16f)
+        val goldEmissiveLin = Colors.toLinear(Colors.RgbType.SRGB, 0.96f, 0.66f, 0.12f)
         for (inst in instances) {
             for (mi in inst.materialInstances) {
                 runCatching { mi.setParameter("baseColorFactor", goldBaseLin[0], goldBaseLin[1], goldBaseLin[2], 1.0f) }
-                runCatching { mi.setParameter("metallicFactor", 0.56f) }
-                runCatching { mi.setParameter("roughnessFactor", 0.16f) }
-                runCatching { mi.setParameter("emissiveFactor", goldEmissiveLin[0] * 0.42f, goldEmissiveLin[1] * 0.42f, goldEmissiveLin[2] * 0.42f) }
-                runCatching { mi.setParameter("emissiveStrength", 1.15f) }
+                runCatching { mi.setParameter("metallicFactor", 0.88f) }
+                runCatching { mi.setParameter("roughnessFactor", 0.11f) }
+                runCatching { mi.setParameter("emissiveFactor", goldEmissiveLin[0] * 0.30f, goldEmissiveLin[1] * 0.30f, goldEmissiveLin[2] * 0.30f) }
+                runCatching { mi.setParameter("emissiveStrength", 1.10f) }
             }
         }
     }
@@ -469,18 +504,32 @@ class FilamentSceneController(
     }
 
     /**
-     * Smoothly swings the 3D Oasis camera to frame [slotIndex] and triggers a live 3D sapling-to-full-grown
-     * elastic sprout animation with a golden bloom burst at its roots!
+     * Smoothly pans the zoomed-out 3D Oasis camera to frame [cell] and plays an elastic 3D sprout/rise animation
+     * for newly constructed Marble/Grass tiles or newly planted Trees/Fountains/Flowers!
      */
-    fun triggerOasisSlotGrowAnimation(slotIndex: Int) {
-        val cleanSlot = slotIndex.coerceIn(0, OASIS_12_PLOTS.lastIndex)
-        growingOasisSlot = cleanSlot
+    fun triggerOasisCellGrowAnimation(cell: OasisGridCell) {
+        growingOasisCell = cell
         oasisGrowTimer = 0f
-        val coords = OASIS_12_PLOTS[cleanSlot]
-        waterAndMotes.triggerCollectBurst(coords[0], 0.35f, coords[1])
-        // Swing camera gently so the newly planted plot is clearly visible in the upper 3D viewport!
-        val desiredYaw = atan2(coords[0] * 0.45f, 14.0f)
-        targetOrbitYawRad = desiredYaw
+        val wx = cell.propWorldX()
+        val wz = cell.propWorldZ()
+        waterAndMotes.triggerCollectBurst(wx, 0.35f, wz)
+        oasisBuildFocusOverrideX = wx
+        oasisBuildFocusOverrideZ = wz
+        oasisBuildFocusTimer = 1.6f
+    }
+
+    fun triggerOasisSlotGrowAnimation(slotIndex: Int) {
+        triggerOasisCellGrowAnimation(OasisGridCell.fromSlotIndex(slotIndex))
+    }
+
+    fun setOasisJoystick(joyX: Float, joyY: Float) {
+        oasisJoystickX = joyX.coerceIn(-1f, 1f)
+        oasisJoystickY = joyY.coerceIn(-1f, 1f)
+    }
+
+    fun zoomSanctuaryBy(multiplier: Float) {
+        if (sceneMode != FilamentSceneMode.PERSONAL_SANCTUARY) return
+        orbitDistance = (orbitDistance * multiplier).coerceIn(11.5f, 46.0f)
     }
 
     fun resetRunnerTrack() {
@@ -488,7 +537,7 @@ class FilamentSceneController(
         runnerZ = 0f
         runnerY = 0f
         runnerBankDeg = 0f
-        currentSpeed = 1.6f
+        currentSpeed = 0f
         desiredRunSpeed = 9.8f
         activeDragBoostSpeed = 0f
         dragBoostDecayTimer = 0f
@@ -498,7 +547,15 @@ class FilamentSceneController(
         smoothedCamX = 0f
         landingCamDip = 0f
         nextUncollectedGlobeIdx = 0
-        committedTargetGlobeIdx = -1
+        beadGestureActive = false
+        beadCompletingFlight = false
+        beadGestureGlobeIdx = 0
+        beadAnchorRunnerZ = 0f
+        beadTargetGlobeZ = FIRST_GLOBE_Z
+        beadPeakFraction = 0f
+        beadCurrentTargetRunnerZ = 0f
+        onboardingAutoFlightActive = false
+        onboardingAutoFlightProgress = 0f
         inApproachLeap = false
         burstTimer = -1f
         flowIntensity = 0.25f
@@ -565,61 +622,130 @@ class FilamentSceneController(
         plantedItems = items
     }
 
+    fun updateConstructedOasisTiles(tiles: List<ConstructedOasisTile>) {
+        constructedGroundTiles = tiles.associate { it.cell to it.groundType }
+    }
+
     fun updateSanctuaryAtmosphere(atmosphere: SanctuaryAtmosphere) {
         sanctuaryAtmosphere = atmosphere
     }
 
-    /**
-     * Live feedback while the player's thumb is actively sliding the bead upward:
-     * pushing the bead fast immediately accelerates the runner forward toward the upcoming golden globe!
-     */
-    fun onBeadDragMotion(dragFraction: Float, velocityNorm: Float) {
-        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
-        activeDragBoostSpeed = (2.8f + velocityNorm.coerceIn(0f, 1f) * 8.5f) * dragFraction.coerceIn(0.15f, 1f)
-        dragBoostDecayTimer = 0.22f
+    private fun collectCurrentTargetGlobeNow() {
+        val idx = nextUncollectedGlobeIdx
+        burstTimer = 0f
+        burstX = globeWorldX(idx)
+        burstY = globeWorldY(idx)
+        burstZ = globeWorldZ(idx)
+        runnerZ = min(runnerZ, burstZ)
+        collectFlash = 1.0f
+        waterAndMotes.triggerCollectBurst(burstX, burstY, burstZ)
+
+        nextUncollectedGlobeIdx += 1
+        beadGestureActive = false
+        beadCompletingFlight = false
+        onboardingAutoFlightActive = false
+        beadPeakFraction = 0f
+        beadCurrentTargetRunnerZ = runnerZ
+        inApproachLeap = false
+        landingAnimTimer = 0.24f
+        onMedallionCollectedCallback()
     }
 
     /**
-     * Triggered when the user flicks/slides/taps the tasbih bead upward!
+     * Locks the runner's starting anchor when the user begins moving the bead upward.
+     */
+    fun onBeadDragStart() {
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
+        // If a previous fast flick was still in its last milliseconds of reaching the globe, finish collecting it cleanly first!
+        if (beadCompletingFlight && beadGestureGlobeIdx == nextUncollectedGlobeIdx) {
+            collectCurrentTargetGlobeNow()
+        }
+        onboardingAutoFlightActive = false
+        beadGestureGlobeIdx = nextUncollectedGlobeIdx
+        beadTargetGlobeZ = globeWorldZ(beadGestureGlobeIdx)
+        beadAnchorRunnerZ = max(runnerZ, beadTargetGlobeZ + 0.55f)
+        beadPeakFraction = 0f
+        beadCurrentTargetRunnerZ = runnerZ
+        beadGestureActive = true
+        beadCompletingFlight = false
+    }
+
+    /**
+     * 1:1 Relative Bead-to-Runner Movement:
+     * As the bead moves upward from rest (0.0) toward the top final point (1.0), the runner moves proportionally
+     * toward the upcoming golden globe. Lowering the bead never moves the runner backward!
+     */
+    fun onBeadDragMotion(dragFraction: Float, velocityNorm: Float) {
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
+        if (!beadGestureActive) {
+            onBeadDragStart()
+        }
+        val clamped = dragFraction.coerceIn(0f, 1f)
+        if (clamped > beadPeakFraction) {
+            beadPeakFraction = clamped
+            beadCurrentTargetRunnerZ = beadAnchorRunnerZ - beadPeakFraction * (beadAnchorRunnerZ - beadTargetGlobeZ)
+        }
+        timeSinceLastSwipeSec = 0f
+        flowIntensity = max(flowIntensity, (0.28f + velocityNorm.coerceIn(0f, 1f) * 0.65f).coerceIn(0.22f, 1f))
+    }
+
+    /**
+     * Drives the runner smoothly to 1.0 (striking the golden globe right at 1.0!) when a completed bead slide,
+     * fast upward flick, or tap reaches the top chevron.
+     */
+    fun onBeadCompletingProgress(completingFraction: Float) {
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
+        if (!beadGestureActive && !beadCompletingFlight) {
+            onBeadDragStart()
+        }
+        beadGestureActive = true
+        beadCompletingFlight = true
+        val clamped = completingFraction.coerceIn(0f, 1f)
+        if (clamped > beadPeakFraction) {
+            beadPeakFraction = clamped
+            beadCurrentTargetRunnerZ = beadAnchorRunnerZ - beadPeakFraction * (beadAnchorRunnerZ - beadTargetGlobeZ)
+        }
+        if (clamped >= 0.995f) {
+            beadCurrentTargetRunnerZ = beadTargetGlobeZ
+        }
+        timeSinceLastSwipeSec = 0f
+    }
+
+    /**
+     * When the user moves the bead partway and releases/lowers it without completing:
+     * the runner stops right where they currently stand on the runway instead of going back!
+     */
+    fun onBeadDragReleasedIncomplete() {
+        if (beadCompletingFlight) return
+        beadGestureActive = false
+        beadCurrentTargetRunnerZ = runnerZ
+    }
+
+    /**
+     * Used by Onboarding Step 3 live tutorial demo (and external demo triggers) to demonstrate
+     * a full 0.0 -> 1.0 bead stroke driving the 3D runner straight into the golden globe.
      */
     fun triggerBeadLeap(flickSpeedFactor: Float = 0.55f) {
-        if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
-        onboardingAutoJumpTimer = 3.2f
-        val speedNorm = flickSpeedFactor.coerceIn(0.08f, 1.0f)
-
-        // Rapid back-to-back flicks build exhilarating sprint momentum!
-        val rapidChainBonus = if (timeSinceLastSwipeSec < 0.65f) 0.25f else 0f
-        val effectiveFactor = (speedNorm + rapidChainBonus).coerceIn(0.10f, 1.0f)
-
-        committedTargetGlobeIdx += 1
-        val queueBacklog = (committedTargetGlobeIdx - nextUncollectedGlobeIdx + 1).coerceAtLeast(1)
-
-        // Map thumb speed directly to physical running speed (m/s):
-        // Slow slide: ~8.0 m/s | Natural swipe: ~11.8 m/s | Fast flick / chained sprint: 16.5..21.5 m/s!
-        val targetSpeed = 7.6f + effectiveFactor * 9.8f + (queueBacklog - 1).coerceAtMost(3) * 2.2f
-        desiredRunSpeed = if (committedTargetGlobeIdx > nextUncollectedGlobeIdx) {
-            max(desiredRunSpeed, targetSpeed)
-        } else {
-            targetSpeed
+        if (sceneMode == FilamentSceneMode.ONBOARDING_STAGE) {
+            onboardingAutoJumpTimer = 2.8f
+            onBeadDragStart()
+            onboardingAutoFlightActive = true
+            onboardingAutoFlightProgress = 0f
+            onboardingAutoFlightSpeed = 1.25f + flickSpeedFactor.coerceIn(0.1f, 1f) * 1.15f
         }
-        // Immediate responsive launch kick so fast bead movement feels instant!
-        currentSpeed = max(currentSpeed, desiredRunSpeed * (0.68f + 0.24f * effectiveFactor))
-
-        timeSinceLastSwipeSec = 0f
-        flowIntensity = (flowIntensity * 0.5f + 0.35f + effectiveFactor * 0.45f).coerceIn(0.20f, 1.0f)
     }
 
     fun onSanctuaryOrbitDrag(dxPx: Float, dyPx: Float) {
         if (sceneMode != FilamentSceneMode.PERSONAL_SANCTUARY) return
         targetOrbitYawRad = null
         orbitYawRad -= dxPx * 0.0055f
-        orbitPitchRad = (orbitPitchRad + dyPx * 0.0042f).coerceIn(0.16f, 0.92f)
+        orbitPitchRad = (orbitPitchRad + dyPx * 0.0042f).coerceIn(0.22f, 1.05f)
     }
 
     fun onSanctuaryZoom(scaleFactor: Float) {
         if (sceneMode != FilamentSceneMode.PERSONAL_SANCTUARY) return
         if (scaleFactor > 0.01f) {
-            orbitDistance = (orbitDistance / scaleFactor).coerceIn(6.5f, 23.0f)
+            orbitDistance = (orbitDistance / scaleFactor).coerceIn(11.5f, 46.0f)
         }
     }
 
@@ -782,11 +908,15 @@ class FilamentSceneController(
      */
     private fun stepOnboardingStage(dt: Float) {
         if (onboardingStep == 3) {
-            // Step 3: Real 3D Mocap Running & High-Jump Tutorial!
-            onboardingAutoJumpTimer -= dt
-            if (onboardingAutoJumpTimer <= 0f && committedTargetGlobeIdx < nextUncollectedGlobeIdx) {
-                triggerBeadLeap(0.75f)
-                onboardingAutoJumpTimer = 2.6f
+            // Step 3: Real 3D Mocap Running & 1:1 Bead-to-Globe Tutorial!
+            if (onboardingAutoFlightActive) {
+                onboardingAutoFlightProgress = (onboardingAutoFlightProgress + dt * onboardingAutoFlightSpeed).coerceAtMost(1f)
+                onBeadCompletingProgress(onboardingAutoFlightProgress)
+            } else if (!beadGestureActive) {
+                onboardingAutoJumpTimer -= dt
+                if (onboardingAutoJumpTimer <= 0f) {
+                    triggerBeadLeap(0.65f)
+                }
             }
             stepActiveRunInternal(dt, lookYOverride = 0.65f, camYOverride = 3.65f)
             return
@@ -871,7 +1001,8 @@ class FilamentSceneController(
                 setEntityTransform(vis.rootEntity, 0f, gy, gz, 0f, 1.0f)
                 vis.frontMatInstance.setParameter("opacity", 1.0f)
                 vis.stemMatInstance.setParameter("opacity", 1.0f)
-                vis.haloMatInstance.setParameter("intensity", 0.85f)
+                vis.haloMatInstance.setParameter("intensity", 0.90f)
+                vis.rimSheenMatInstance.setParameter("opacity", 1.0f)
             }
             for (k in 1 until VISIBLE_WORLD_GLOBES) {
                 worldGlobeVisuals[k]?.let { ensureVisualInScene(it, false) }
@@ -915,79 +1046,80 @@ class FilamentSceneController(
         val targetGlobeX = globeWorldX(targetIdx)
         val targetGlobeY = globeWorldY(targetIdx)
         val targetGlobeZ = globeWorldZ(targetIdx)
-        val hasCommittedBead = committedTargetGlobeIdx >= targetIdx
+        landingAnimTimer = max(0f, landingAnimTimer - dt)
+        laneOverrideTimer = max(0f, laneOverrideTimer - dt)
 
-        // 1. Physical World-Anchored Running Toward the Next Golden Globe!
-        val distToTargetGlobe = runnerZ - targetGlobeZ // > 0 when runner is in front (+Z) of targetGlobeZ
-        if (hasCommittedBead) {
-            // Accelerate smoothly & responsively toward the player's bead-driven desiredRunSpeed!
-            currentSpeed += (desiredRunSpeed - currentSpeed) * min(1f, dt * 8.5f)
-            runnerZ -= currentSpeed * dt
+        // 1. 1:1 Relative Bead-to-Runner Motion:
+        //    - Runner moves strictly forward in proportion to the bead's upward movement.
+        //    - At bead == 1.0 (top final point), runner reaches targetGlobeZ at globe height and hits the globe!
+        //    - If the bead is paused or released early back down, the runner stops right where they are (never goes back!).
+        if (beadGestureActive || beadCompletingFlight) {
+            val desiredZ = min(runnerZ, beadCurrentTargetRunnerZ)
+            val remToDesired = (runnerZ - desiredZ).coerceAtLeast(0f)
+            val stepZ = if (beadCompletingFlight && beadPeakFraction >= 0.992f) {
+                remToDesired
+            } else {
+                min(remToDesired, max(remToDesired * min(1f, dt * 26f), min(remToDesired, 3.6f * dt)))
+            }
+            runnerZ -= stepZ
+            val instVel = if (dt > 0.0001f) stepZ / dt else 0f
+            currentSpeed += (instVel - currentSpeed) * min(1f, dt * 18f)
 
-            // Runner stays grounded running down the runway until entering the final 4.6m leap window to hit the higher globe!
-            val updatedDist = runnerZ - targetGlobeZ
-            val leapWindow = 4.6f
-            if (updatedDist in -0.5f..leapWindow) {
+            val distToGlobe = (runnerZ - targetGlobeZ).coerceAtLeast(0f)
+            val isMovingForward = currentSpeed > 0.32f || (beadCompletingFlight && beadPeakFraction > 0.1f)
+            val leapWindow = 4.2f
+            if (isMovingForward && distToGlobe <= leapWindow) {
                 inApproachLeap = true
-                val leapT = (1f - (updatedDist / leapWindow)).coerceIn(0f, 1f)
-                val peakLift = (targetGlobeY - 0.96f).coerceAtLeast(0.76f)
-                runnerY = sin(leapT * PI.toFloat()) * peakLift
+                val jumpPhase = (1f - (distToGlobe / leapWindow)).coerceIn(0f, 1f)
+                val peakLift = (targetGlobeY - 0.88f).coerceAtLeast(0.84f)
+                val desiredY = sin(jumpPhase * (PI.toFloat() * 0.5f)) * peakLift
+                runnerY = if (beadPeakFraction >= 0.992f) {
+                    peakLift
+                } else {
+                    runnerY + (desiredY - runnerY) * min(1f, dt * 24f)
+                }
             } else {
                 inApproachLeap = false
-                runnerY = max(0f, runnerY - dt * 4.8f)
+                runnerY = max(0f, runnerY - dt * 6.0f)
             }
 
-            // Carve smoothly into the golden globe's lane as we run/sprint up to it!
-            val approachBlend = (1f - (updatedDist / GLOBE_SPACING_Z).coerceIn(0f, 1f))
-            val steerRate = 4.5f + approachBlend * 7.5f
-            val prevX = runnerX
-            runnerX += (targetGlobeX - runnerX) * min(1f, dt * steerRate)
-            val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
-            runnerBankDeg += ((-lateralVel * 5.2f).coerceIn(-12f, 12f) - runnerBankDeg) * min(1f, dt * 10f)
+            if (isMovingForward) {
+                val steerGoalX = if (laneOverrideTimer > 0f && distToGlobe > 4.8f) {
+                    manualLaneIndex * 0.95f
+                } else {
+                    targetGlobeX
+                }
+                val approachBlend = (1f - (distToGlobe / GLOBE_SPACING_Z).coerceIn(0f, 1f))
+                val steerRate = 5.0f + approachBlend * 9.0f
+                val prevX = runnerX
+                runnerX += (steerGoalX - runnerX) * min(1f, dt * steerRate)
+                val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
+                runnerBankDeg += ((-lateralVel * 4.8f).coerceIn(-11f, 11f) - runnerBankDeg) * min(1f, dt * 10f)
+            } else {
+                runnerBankDeg += (0f - runnerBankDeg) * min(1f, dt * 10f)
+            }
 
-            // Strike the 3D Golden Globe when the runner physically reaches it!
-            if (updatedDist <= 0.30f) {
-                burstTimer = 0f
-                burstX = targetGlobeX
-                burstY = targetGlobeY
-                burstZ = targetGlobeZ
-                collectFlash = 1.0f
-                waterAndMotes.triggerCollectBurst(burstX, burstY, burstZ)
-
-                nextUncollectedGlobeIdx += 1
-                inApproachLeap = false
-                landingAnimTimer = 0.22f
-                landingCamDip = 0.09f
-                onMedallionCollectedCallback()
+            // Hit the 3D Golden Globe right when the bead reaches its top final point (1.0)!
+            if (beadGestureGlobeIdx == targetIdx &&
+                (distToGlobe <= 0.14f || (beadCompletingFlight && beadPeakFraction >= 0.995f))
+            ) {
+                runnerX += (targetGlobeX - runnerX) * 0.65f
+                collectCurrentTargetGlobeNow()
             }
         } else {
-            // No bead swipe queued yet: coast naturally down the promenade toward the upcoming golden globe,
-            // smoothly easing to a calm waiting poise 4.2m in front of it so you NEVER miss a globe while resting!
+            // Stopped / incomplete bead release: stay right where the runner is, land smoothly onto the ground, ZERO backward slide!
             inApproachLeap = false
-            runnerY = max(0f, runnerY - dt * 5.2f)
-            landingAnimTimer = max(0f, landingAnimTimer - dt)
-            laneOverrideTimer = max(0f, laneOverrideTimer - dt)
-
-            val waitStopZ = targetGlobeZ + (if (activeDragBoostSpeed > 0.15f) 2.4f else 5.2f)
-            val remainingCoastDist = (runnerZ - waitStopZ).coerceAtLeast(0f)
-            val naturalCoastSpeed = when {
-                remainingCoastDist > 5.5f -> 5.8f
-                remainingCoastDist > 0.12f -> (remainingCoastDist * 1.05f).coerceIn(0.40f, 5.8f)
-                else -> 0f
-            }
-            val targetCoast = max(naturalCoastSpeed, activeDragBoostSpeed * (remainingCoastDist / 1.8f).coerceIn(0f, 1f))
-            currentSpeed += (targetCoast - currentSpeed) * min(1f, dt * 3.8f)
-            runnerZ = max(waitStopZ, runnerZ - currentSpeed * dt)
-
-            val desiredCruiseX = if (laneOverrideTimer > 0f) {
-                manualLaneIndex * 0.95f
+            currentSpeed = max(0f, currentSpeed - dt * 28f)
+            runnerY = max(0f, runnerY - dt * 6.2f)
+            if (laneOverrideTimer > 0f) {
+                val desiredLaneX = manualLaneIndex * 0.95f
+                val prevX = runnerX
+                runnerX += (desiredLaneX - runnerX) * min(1f, dt * 7.5f)
+                val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
+                runnerBankDeg += ((-lateralVel * 4.5f).coerceIn(-10f, 10f) - runnerBankDeg) * min(1f, dt * 9f)
             } else {
-                targetGlobeX * 0.55f
+                runnerBankDeg += (0f - runnerBankDeg) * min(1f, dt * 10f)
             }
-            val prevX = runnerX
-            runnerX += (desiredCruiseX - runnerX) * min(1f, dt * if (laneOverrideTimer > 0f) 7.5f else 2.4f)
-            val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
-            runnerBankDeg += ((-lateralVel * 5.0f).coerceIn(-11f, 11f) - runnerBankDeg) * min(1f, dt * 9f)
         }
 
         // 2. Dynamic Atmosphere, Chosen Environment & Animated Weather
@@ -1077,6 +1209,35 @@ class FilamentSceneController(
         )
     }
 
+    private fun isOasisWorldPointWalkable(wx: Float, wz: Float): Boolean {
+        val margin = 0.36f
+        val testOffsets = arrayOf(
+            floatArrayOf(-margin, -margin),
+            floatArrayOf( margin, -margin),
+            floatArrayOf(-margin,  margin),
+            floatArrayOf( margin,  margin)
+        )
+        for (off in testOffsets) {
+            val px = wx + off[0]
+            val pz = wz + off[1]
+            // Avoid clipping through the solid back wall of the North Dome pavilion or wading into the 4 recessed water basins
+            if (abs(px) < 3.1f && pz in -13.6f..-10.6f) return false
+            if ((abs(px) < 1.02f && abs(pz) in 3.0f..11.3f) || (abs(pz) < 1.02f && abs(px) in 3.0f..11.3f)) return false
+            val gx = (px / OasisGridCell.CELL_SIZE_METERS).roundToInt()
+            val gz = (pz / OasisGridCell.CELL_SIZE_METERS).roundToInt()
+            if (gx !in -OasisGridCell.GRID_RADIUS..OasisGridCell.GRID_RADIUS ||
+                gz !in -OasisGridCell.GRID_RADIUS..OasisGridCell.GRID_RADIUS
+            ) {
+                return false
+            }
+            val cell = OasisGridCell(gx, gz)
+            if (!cell.isStarterCourtyard && !constructedGroundTiles.containsKey(cell)) {
+                return false
+            }
+        }
+        return true
+    }
+
     private fun stepPersonalSanctuary(dt: Float) {
         hideAllTrackBays()
         hideMedallionsOnly()
@@ -1086,11 +1247,11 @@ class FilamentSceneController(
             worldProgress = atmProgress,
             mistFactor = 0.0f,
             view = view,
-            runnerZ = 0f
+            runnerZ = oasisPlayerZ
         )
         livingSky.update(
             timeSec = elapsedTimeSec,
-            runnerZ = 0f,
+            runnerZ = oasisPlayerZ,
             worldProgress = atmProgress,
             isSanctuary = true
         )
@@ -1114,18 +1275,83 @@ class FilamentSceneController(
             setEntityTransform(dome.root, 0f, 0f, -12.6f, 0f, 1.0f)
         }
 
+        // Virtual Joystick 360-degree Oasis Walking (restricted strictly to constructed Courtyard, Marble, or Grass tiles!)
+        sandBoundaryCooldownSec = max(0f, sandBoundaryCooldownSec - dt)
+        val joyMag = sqrt(oasisJoystickX * oasisJoystickX + oasisJoystickY * oasisJoystickY).coerceIn(0f, 1f)
+        val isPlayerWalking: Boolean
+        if (joyMag > 0.08f) {
+            // If user starts walking, immediately return camera focus to following the player!
+            oasisBuildFocusTimer = 0f
+            val fwdX = -sin(orbitYawRad)
+            val fwdZ = -cos(orbitYawRad)
+            val rightX = cos(orbitYawRad)
+            val rightZ = -sin(orbitYawRad)
+            val normX = oasisJoystickX / joyMag
+            val normY = oasisJoystickY / joyMag
+            val worldDirX = rightX * normX + fwdX * normY
+            val worldDirZ = rightZ * normX + fwdZ * normY
+
+            val walkSpeed = (2.2f + 4.4f * joyMag)
+            currentSpeed = walkSpeed
+            val stepX = worldDirX * walkSpeed * dt
+            val stepZ = worldDirZ * walkSpeed * dt
+
+            var movedAny = false
+            var blockedBySand = false
+            if (isOasisWorldPointWalkable(oasisPlayerX + stepX, oasisPlayerZ + stepZ)) {
+                oasisPlayerX += stepX
+                oasisPlayerZ += stepZ
+                movedAny = true
+            } else {
+                blockedBySand = true
+                if (abs(stepX) > 0.0001f && isOasisWorldPointWalkable(oasisPlayerX + stepX, oasisPlayerZ)) {
+                    oasisPlayerX += stepX
+                    movedAny = true
+                }
+                if (abs(stepZ) > 0.0001f && isOasisWorldPointWalkable(oasisPlayerX, oasisPlayerZ + stepZ)) {
+                    oasisPlayerZ += stepZ
+                    movedAny = true
+                }
+            }
+
+            if (blockedBySand && !movedAny && sandBoundaryCooldownSec <= 0f) {
+                sandBoundaryCooldownSec = 1.8f
+                onOasisSandBoundaryCallback()
+            }
+
+            // Remember traveler mesh faces -Z at yaw = 0 deg
+            val desiredYaw = (atan2(-worldDirX.toDouble(), -worldDirZ.toDouble()) * 180.0 / PI).toFloat()
+            var yawDelta = (desiredYaw - oasisPlayerYawDeg) % 360f
+            if (yawDelta > 180f) yawDelta -= 360f
+            if (yawDelta < -180f) yawDelta += 360f
+            oasisPlayerYawDeg += yawDelta * min(1f, dt * 12f)
+            isPlayerWalking = movedAny
+            if (movedAny) {
+                onOasisPlayerMovedCallback(oasisPlayerX, oasisPlayerZ)
+            }
+        } else {
+            currentSpeed = 0f
+            isPlayerWalking = false
+            // Ensure player stays on valid ground if they just deleted the tile beneath their feet!
+            if (!isOasisWorldPointWalkable(oasisPlayerX, oasisPlayerZ)) {
+                oasisPlayerX = 0f
+                oasisPlayerZ = 3.8f
+                onOasisPlayerMovedCallback(oasisPlayerX, oasisPlayerZ)
+            }
+        }
+
         updateTravelerInScene(
             dt = dt,
-            posX = 0f,
-            posY = 0.04f,
-            posZ = 1.4f,
-            yawDeg = 0f,
+            posX = oasisPlayerX,
+            posY = 0.05f,
+            posZ = oasisPlayerZ,
+            yawDeg = oasisPlayerYawDeg,
             rollDeg = 0f,
-            isMoving = false,
+            isMoving = isPlayerWalking,
             inLeap = false
         )
 
-        layoutSanctuaryPlantedItems(dt)
+        layoutSanctuaryGroundAndPlantedItems(dt)
         waterAndMotes.updateSanctuaryWater(elapsedTimeSec, dt, atmProgress)
         waterAndMotes.updateLanternHalos(elapsedTimeSec, 0f, atmProgress, showHalos = false)
 
@@ -1135,15 +1361,24 @@ class FilamentSceneController(
             if (abs(diff) < 0.01f) targetOrbitYawRad = null
         }
 
-        val autoDriftYaw = orbitYawRad + sin(elapsedTimeSec * 0.18f) * 0.03f
+        if (oasisBuildFocusTimer > 0f) {
+            oasisBuildFocusTimer = max(0f, oasisBuildFocusTimer - dt)
+        }
+        val goalFocusX = if (oasisBuildFocusTimer > 0f) (oasisBuildFocusOverrideX ?: oasisPlayerX) else oasisPlayerX
+        val goalFocusZ = if (oasisBuildFocusTimer > 0f) (oasisBuildFocusOverrideZ ?: (oasisPlayerZ - 1.5f)) else (oasisPlayerZ - 1.2f)
+        oasisCamFocusX += (goalFocusX - oasisCamFocusX) * min(1f, dt * 4.5f)
+        oasisCamFocusZ += (goalFocusZ - oasisCamFocusZ) * min(1f, dt * 4.5f)
+
+        val autoDriftYaw = orbitYawRad + if (isPlayerWalking) 0f else sin(elapsedTimeSec * 0.16f) * 0.02f
         val horizDist = orbitDistance * cos(orbitPitchRad)
-        val camX = sin(autoDriftYaw) * horizDist
-        val camZ = cos(autoDriftYaw) * horizDist
+        val camX = oasisCamFocusX + sin(autoDriftYaw) * horizDist
+        val camZ = oasisCamFocusZ + cos(autoDriftYaw) * horizDist
         val camY = 1.6f + sin(orbitPitchRad) * orbitDistance
 
+        camera.setProjection(52.0, viewportAspect, 0.2, 260.0, Camera.Fov.VERTICAL)
         camera.lookAt(
             camX.toDouble(), camY.toDouble(), camZ.toDouble(),
-            0.0, 1.05, -2.2,
+            oasisCamFocusX.toDouble(), 0.85, oasisCamFocusZ.toDouble(),
             0.0, 1.0, 0.0
         )
     }
@@ -1288,22 +1523,71 @@ class FilamentSceneController(
         }
     }
 
-    private fun layoutSanctuaryPlantedItems(dt: Float) {
+    private fun layoutSanctuaryGroundAndPlantedItems(dt: Float) {
         if (oasisGrowTimer < oasisGrowDuration) {
             oasisGrowTimer += dt
         } else {
-            growingOasisSlot = -1
+            growingOasisCell = null
         }
 
+        val growAnimScale: Float = if (growingOasisCell != null && oasisGrowTimer < oasisGrowDuration) {
+            val t = (oasisGrowTimer / oasisGrowDuration).coerceIn(0f, 1f)
+            val springCurve = 1f - (1f - t) * (1f - t) * cos(t * PI.toFloat() * 1.4f)
+            (0.08f + 0.92f * springCurve).coerceIn(0.08f, 1.12f)
+        } else {
+            1.0f
+        }
+
+        // 1. Render all player-constructed Expandable Desert Sand Ground Tiles (Marble Flooring & Lush Garden Grass!)
+        var marbleUsed = 0
+        var grassUsed = 0
+        for ((cell, groundType) in constructedGroundTiles) {
+            if (cell.isStarterCourtyard) continue
+            val pool = when (groundType) {
+                OasisGroundType.MARBLE_FLOOR -> oasisMarbleTilePool
+                OasisGroundType.GARDEN_GRASS -> oasisGrassTilePool
+            } ?: continue
+            val idx = if (groundType == OasisGroundType.MARBLE_FLOOR) marbleUsed++ else grassUsed++
+            if (idx >= pool.instances.size) continue
+
+            val inst = pool.instances[idx]
+            if (!pool.inScene[idx]) {
+                scene.addEntities(inst.entities)
+                pool.inScene[idx] = true
+            }
+            val tileScale = if (cell == growingOasisCell) growAnimScale.coerceAtMost(1.04f) else 1.0f
+            val tileY = if (cell == growingOasisCell) -(1f - tileScale.coerceAtMost(1f)) * 0.35f else 0f
+            setEntityTransform(inst.root, cell.worldCenterX(), tileY, cell.worldCenterZ(), 0f, tileScale)
+        }
+        oasisMarbleTilePool?.let { pool ->
+            for (i in marbleUsed until pool.instances.size) {
+                if (pool.inScene[i]) {
+                    scene.removeEntities(pool.instances[i].entities)
+                    pool.inScene[i] = false
+                }
+            }
+        }
+        oasisGrassTilePool?.let { pool ->
+            for (i in grassUsed until pool.instances.size) {
+                if (pool.inScene[i]) {
+                    scene.removeEntities(pool.instances[i].entities)
+                    pool.inScene[i] = false
+                }
+            }
+        }
+
+        // 2. Render all Planted Trees / Fountains / Lanterns / Flower Beds across Starter Courtyard + Expanded Sand Tiles!
         val usedByType = mutableMapOf<SanctuaryItemType, Int>()
-        val itemsBySlot = LinkedHashMap<Int, SanctuaryItemType>()
+        val itemsByCell = LinkedHashMap<OasisGridCell, SanctuaryItemType>()
         for (item in plantedItems) {
-            val slot = ((item.slotIndex % OASIS_12_PLOTS.size) + OASIS_12_PLOTS.size) % OASIS_12_PLOTS.size
-            itemsBySlot[slot] = item.itemType
+            val cell = OasisGridCell.fromSlotIndex(item.slotIndex)
+            if (cell.isStarterCourtyard || constructedGroundTiles.containsKey(cell)) {
+                itemsByCell[cell] = item.itemType
+            }
         }
 
-        val swayDeg = sin(elapsedTimeSec * 1.1f) * 1.6f
-        for ((slotIdx, type) in itemsBySlot) {
+        val swayDeg = sin(elapsedTimeSec * 1.1f) * 1.5f
+        for ((cell, type) in itemsByCell) {
             val pool = sanctuaryPropPools[type] ?: continue
             val used = usedByType.getOrDefault(type, 0)
             if (used >= pool.instances.size) continue
@@ -1314,18 +1598,10 @@ class FilamentSceneController(
                 scene.addEntities(inst.entities)
                 pool.inScene[used] = true
             }
-            val coords = OASIS_12_PLOTS[slotIdx]
-            val rotY = (slotIdx * 47f) + swayDeg
-
-            // Smooth sapling-to-full-tree 3D sprout animation when newly planted!
-            val growScale = if (slotIdx == growingOasisSlot && oasisGrowTimer < oasisGrowDuration) {
-                val t = (oasisGrowTimer / oasisGrowDuration).coerceIn(0f, 1f)
-                val springCurve = 1f - (1f - t) * (1f - t) * cos(t * PI.toFloat() * 1.45f)
-                (0.05f + 0.95f * springCurve).coerceIn(0.05f, 1.14f)
-            } else {
-                1.0f
-            }
-            setEntityTransform(inst.root, coords[0], 0f, coords[1], rotY, growScale)
+            val rotY = ((cell.gx * 37 + cell.gz * 53) * 19f) + swayDeg
+            val propScale = if (cell == growingOasisCell) growAnimScale else 1.0f
+            val baseHeight = if (cell.isStarterCourtyard) 0f else 0.04f
+            setEntityTransform(inst.root, cell.propWorldX(), baseHeight, cell.propWorldZ(), rotY, propScale)
         }
 
         for ((type, pool) in sanctuaryPropPools) {
@@ -1555,7 +1831,8 @@ class FilamentSceneController(
                 vis.frontMatInstance.setParameter("opacity", cardOpacity)
                 vis.stemMatInstance.setParameter("opacity", cardOpacity)
                 val haloFade = (1f - ((distAhead - 30f) / 14f).coerceIn(0f, 1f)).coerceIn(0.32f, 1f)
-                vis.haloMatInstance.setParameter("intensity", (0.78f + 0.14f * sin(elapsedTimeSec * 2.8f + seqIdx)) * haloFade)
+                vis.haloMatInstance.setParameter("intensity", (0.82f + 0.14f * sin(elapsedTimeSec * 2.8f + seqIdx)) * haloFade)
+                vis.rimSheenMatInstance.setParameter("opacity", haloFade.coerceIn(0.55f, 1.0f))
             }
         }
 
@@ -1575,6 +1852,7 @@ class FilamentSceneController(
                 burstVis.frontMatInstance.setParameter("opacity", alpha * 0.85f)
                 burstVis.stemMatInstance.setParameter("opacity", alpha * 0.70f)
                 burstVis.haloMatInstance.setParameter("intensity", alpha * 1.4f)
+                burstVis.rimSheenMatInstance.setParameter("opacity", alpha * 0.65f)
 
                 if (swVis != null) {
                     if (!scene.hasEntity(swVis.entity)) scene.addEntity(swVis.entity)
@@ -1602,12 +1880,14 @@ class FilamentSceneController(
                 scene.addEntity(vis.frontFaceEntity)
                 scene.addEntity(vis.stemEntity)
                 scene.addEntity(vis.haloEntity)
+                scene.addEntity(vis.rimSheenEntity)
             }
         } else {
             if (scene.hasEntity(vis.frontFaceEntity)) {
                 scene.removeEntity(vis.frontFaceEntity)
                 scene.removeEntity(vis.stemEntity)
                 scene.removeEntity(vis.haloEntity)
+                scene.removeEntity(vis.rimSheenEntity)
             }
         }
     }
@@ -1634,6 +1914,22 @@ class FilamentSceneController(
         if (sanctuaryBaseInScene) {
             sanctuaryBaseAsset?.let { scene.removeEntities(it.entities) }
             sanctuaryBaseInScene = false
+        }
+        oasisMarbleTilePool?.let { pool ->
+            for (i in pool.instances.indices) {
+                if (pool.inScene[i]) {
+                    scene.removeEntities(pool.instances[i].entities)
+                    pool.inScene[i] = false
+                }
+            }
+        }
+        oasisGrassTilePool?.let { pool ->
+            for (i in pool.instances.indices) {
+                if (pool.inScene[i]) {
+                    scene.removeEntities(pool.instances[i].entities)
+                    pool.inScene[i] = false
+                }
+            }
         }
     }
 
@@ -1726,6 +2022,8 @@ class FilamentSceneController(
         zone3ArchPool?.let { assetLoader.destroyAsset(it.primaryAsset) }
         zone4DomeAsset?.let { assetLoader.destroyAsset(it) }
         sanctuaryBaseAsset?.let { assetLoader.destroyAsset(it) }
+        oasisMarbleTilePool?.let { assetLoader.destroyAsset(it.primaryAsset) }
+        oasisGrassTilePool?.let { assetLoader.destroyAsset(it.primaryAsset) }
         sanctuaryPropPools.values.forEach { assetLoader.destroyAsset(it.primaryAsset) }
         maleTravelerAsset?.let { assetLoader.destroyAsset(it) }
         femaleTravelerAsset?.let { assetLoader.destroyAsset(it) }

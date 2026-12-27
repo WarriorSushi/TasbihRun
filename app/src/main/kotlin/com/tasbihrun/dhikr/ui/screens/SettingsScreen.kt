@@ -947,7 +947,7 @@ fun VisualBeadPlacementMover(
         }
 
         Text(
-            text = "Drag bead Left ↔ Right · Up ↕ Down",
+            text = "Drag bead left, right, up, or down",
             color = Color.White.copy(alpha = 0.78f),
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,

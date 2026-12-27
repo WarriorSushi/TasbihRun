@@ -9,6 +9,28 @@
     ],
     "animations": []
   },
+  "oasis_tile_grass.glb": {
+    "bytes": 61208,
+    "meshes": 10,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestone",
+      "OasisLushLawn",
+      "LawnWildflowerGold"
+    ],
+    "animations": []
+  },
+  "oasis_tile_marble.glb": {
+    "bytes": 133640,
+    "meshes": 6,
+    "skins": 0,
+    "materials": [
+      "AndalusianLimestoneWarm",
+      "AndalusianLimestone",
+      "MarbleStarFloor"
+    ],
+    "animations": []
+  },
   "prop_brass_lantern.glb": {
     "bytes": 83364,
     "meshes": 18,
@@ -83,8 +105,8 @@
     "animations": []
   },
   "sanctuary_oasis_courtyard.glb": {
-    "bytes": 927592,
-    "meshes": 253,
+    "bytes": 774324,
+    "meshes": 179,
     "skins": 0,
     "materials": [
       "MarbleStarFloor",

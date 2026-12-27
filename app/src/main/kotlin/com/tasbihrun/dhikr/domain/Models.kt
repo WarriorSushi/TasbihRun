@@ -19,7 +19,7 @@ enum class DhikrPhrase(
         arabic = "سُبْحَانَ اللَّهِ",
         transliteration = "SUBHANALLAH",
         displayTitle = "SubhanAllah",
-        englishMeaning = "Glory be to Allah — free from all imperfection",
+        englishMeaning = "Glory be to Allah, free from all imperfection",
         reflection = "Declare Allah’s absolute perfection above every worry, flaw, and limitation.",
         whenToRecite = "33× after every obligatory prayer & before sleep"
     ),
@@ -37,9 +37,9 @@ enum class DhikrPhrase(
         arabic = "اللَّهُ أَكْبَرُ",
         transliteration = "ALLAHU AKBAR",
         displayTitle = "Allahu Akbar",
-        englishMeaning = "Allah is the Greatest — greater than all else",
+        englishMeaning = "Allah is the Greatest, greater than all else",
         reflection = "Place every concern beneath the majesty and greatness of your Lord.",
-        whenToRecite = "33–34× after Salah & when climbing or beginning anew"
+        whenToRecite = "33 to 34 times after Salah & when beginning anew"
     ),
     ASTAGHFIRULLAH(
         id = "astaghfirullah",
@@ -65,8 +65,8 @@ enum class DhikrPhrase(
         transliteration = "LA ILAHA ILLALLAH",
         displayTitle = "La ilaha illallah",
         englishMeaning = "There is no deity worthy of worship except Allah",
-        reflection = "The purest testimony of tawhid — renewing calm certainty in the heart.",
-        whenToRecite = "Anytime — morning, evening & quiet stillness"
+        reflection = "The purest testimony of tawhid, renewing calm certainty in the heart.",
+        whenToRecite = "Anytime: morning, evening & quiet stillness"
     ),
     SALAWAT(
         id = "salawat",
@@ -74,7 +74,7 @@ enum class DhikrPhrase(
         transliteration = "ALLAHUMMA SALLI 'ALA MUHAMMAD",
         displayTitle = "Salawat",
         englishMeaning = "O Allah, send peace & blessings upon Muhammad ﷺ",
-        reflection = "Honor the Prophet ﷺ — whoever sends one blessing, Allah blesses tenfold.",
+        reflection = "Honor the Prophet ﷺ; whoever sends one blessing, Allah blesses tenfold.",
         whenToRecite = "Especially on Fridays, morning & evening"
     );
 
@@ -108,21 +108,21 @@ enum class RunMode(
     ISTIGHFAR_100(
         id = "istighfar_100",
         title = "100× Istighfar",
-        subtitle = "100× Astaghfirullah — night mist clearing into dawn light",
+        subtitle = "100× Astaghfirullah, night mist clearing into dawn light",
         totalTarget = 100,
         plantsSanctuaryGift = true
     ),
     PLANT_GARDEN_33(
         id = "plant_garden_33",
         title = "Plant a Garden · 33×",
-        subtitle = "33× SubhanAllahi wa bihamdihi — sprouts a Sanctuary tree or lantern",
+        subtitle = "33× SubhanAllahi wa bihamdihi, earns +1 Oasis Seed",
         totalTarget = 33,
         plantsSanctuaryGift = true
     ),
     PLANT_GARDEN_100(
         id = "plant_garden_100",
         title = "Plant a Garden · 100×",
-        subtitle = "100× SubhanAllahi wa bihamdihi — blooms a Sanctuary oasis gift",
+        subtitle = "100× SubhanAllahi wa bihamdihi, earns +2 Oasis Seeds",
         totalTarget = 100,
         plantsSanctuaryGift = true
     ),
@@ -193,7 +193,7 @@ enum class RunWeatherMood(
     val subtitle: String,
     val fixedSkyProgress: Float?
 ) {
-    DYNAMIC_DAWN("Twilight → Dawn", "Stars gradually rise into golden sunrise", null),
+    DYNAMIC_DAWN("Twilight to Dawn", "Stars gradually rise into golden sunrise", null),
     SUMMER_DAY("Summer Day", "Bright warm sunlit sky", 0.94f),
     STARLIT_NIGHT("Clear Night", "Crescent moon, stars & warm lanterns", 0.06f),
     GENTLE_RAIN("Rainy", "Soft falling silver rain & cool mist", 0.16f),
@@ -328,6 +328,106 @@ enum class RecitationPace(
     BRISK("Fast", "Quick sprint", 180L)
 }
 
+enum class OasisGroundType(
+    val id: String,
+    val label: String,
+    val glbAssetName: String
+) {
+    MARBLE_FLOOR(
+        id = "ground_marble",
+        label = "Marble Floor",
+        glbAssetName = "models/oasis_tile_marble.glb"
+    ),
+    GARDEN_GRASS(
+        id = "ground_grass",
+        label = "Garden Grass",
+        glbAssetName = "models/oasis_tile_grass.glb"
+    );
+
+    companion object {
+        fun fromIdOrNull(id: String): OasisGroundType? =
+            entries.firstOrNull { it.id == id }
+    }
+}
+
+data class OasisGridCell(val gx: Int, val gz: Int) {
+    val isStarterCourtyard: Boolean
+        get() = gx in -STARTER_RADIUS..STARTER_RADIUS && gz in -STARTER_RADIUS..STARTER_RADIUS
+
+    val isWaterChannelInStarter: Boolean
+        get() = isStarterCourtyard && ((gx == 0 && gz != 0) || (gz == 0 && gx != 0))
+
+    val isCentralPavilion: Boolean
+        get() = gx == 0 && gz == 0
+
+    fun toPropSlotIndex(): Int =
+        PROP_SLOT_BASE + (gz + GRID_RADIUS) * GRID_SPAN + (gx + GRID_RADIUS)
+
+    fun toGroundSlotIndex(): Int =
+        GROUND_SLOT_BASE + (gz + GRID_RADIUS) * GRID_SPAN + (gx + GRID_RADIUS)
+
+    fun worldCenterX(): Float = gx * CELL_SIZE_METERS
+    fun worldCenterZ(): Float = gz * CELL_SIZE_METERS
+
+    fun propWorldX(): Float = when {
+        !isStarterCourtyard -> worldCenterX()
+        gx == -2 -> -8.6f
+        gx == 2 -> 8.6f
+        gx == -1 -> -4.6f
+        gx == 1 -> 4.6f
+        else -> 0f
+    }
+
+    fun propWorldZ(): Float = when {
+        !isStarterCourtyard -> worldCenterZ()
+        gz == -2 -> -8.6f
+        gz == 2 -> 8.6f
+        gz == -1 -> -4.6f
+        gz == 1 -> 4.6f
+        else -> 0f
+    }
+
+    companion object {
+        const val GRID_RADIUS = 6 // -6..+6 -> 13x13 expandable desert grid (70.2m x 70.2m)
+        const val STARTER_RADIUS = 2 // -2..+2 -> central 5x5 courtyard (-13.5m..+13.5m)
+        const val GRID_SPAN = GRID_RADIUS * 2 + 1 // 13
+        const val CELL_SIZE_METERS = 5.4f
+        const val PROP_SLOT_BASE = 1000
+        const val GROUND_SLOT_BASE = 2000
+
+        private val LEGACY_12_CELLS = arrayOf(
+            OasisGridCell(-1, -1), OasisGridCell(1, -1),
+            OasisGridCell(-2, -1), OasisGridCell(2, -1),
+            OasisGridCell(-1,  1), OasisGridCell(1,  1),
+            OasisGridCell(-2,  1), OasisGridCell(2,  1),
+            OasisGridCell(-1, -2), OasisGridCell(1, -2),
+            OasisGridCell(-2, -2), OasisGridCell(2, -2)
+        )
+
+        fun fromSlotIndex(slotIndex: Int): OasisGridCell {
+            return when {
+                slotIndex in GROUND_SLOT_BASE until (GROUND_SLOT_BASE + GRID_SPAN * GRID_SPAN) -> {
+                    val idx = slotIndex - GROUND_SLOT_BASE
+                    OasisGridCell((idx % GRID_SPAN) - GRID_RADIUS, (idx / GRID_SPAN) - GRID_RADIUS)
+                }
+                slotIndex in PROP_SLOT_BASE until (PROP_SLOT_BASE + GRID_SPAN * GRID_SPAN) -> {
+                    val idx = slotIndex - PROP_SLOT_BASE
+                    OasisGridCell((idx % GRID_SPAN) - GRID_RADIUS, (idx / GRID_SPAN) - GRID_RADIUS)
+                }
+                else -> {
+                    val leg = ((slotIndex % LEGACY_12_CELLS.size) + LEGACY_12_CELLS.size) % LEGACY_12_CELLS.size
+                    LEGACY_12_CELLS[leg]
+                }
+            }
+        }
+    }
+}
+
+data class ConstructedOasisTile(
+    val cell: OasisGridCell,
+    val groundType: OasisGroundType
+)
+
 enum class SanctuaryItemType(
     val id: String,
     val label: String,
@@ -455,7 +555,8 @@ data class DailyProgressSummary(
     val lifetimeTotalAdhkar: Int,
     val lifetimeByPhrase: Map<DhikrPhrase, Int>,
     val activeEpochDaysLast30: Set<Long>, // LocalDate.toEpochDay() values with >=1 completed run or >=33 adhkar
-    val plantedItemsCount: Int
+    val plantedItemsCount: Int,
+    val totalEarnedOasisSeeds: Int = 5
 )
 
 enum class AppDestination {
