@@ -357,6 +357,7 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         stateMachine = machine
         _flowStreak.value = debugAdvanceCount
         _noorOrbsCollected.value = 0
+        _leapTriggerCounter.value = 0L
         _hasSwipedLaneInTour.value = false
         _isGuidedTourActive.value = (forceGuidedTour || !currentSettings.hasCompletedGuidedTour) && debugAdvanceCount == 0
         _activeRunSnapshot.value = machine.snapshot(now)
@@ -436,6 +437,7 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         val snap = machine.restart(System.currentTimeMillis())
         _flowStreak.value = 0
         _noorOrbsCollected.value = 0
+        _leapTriggerCounter.value = 0L
         _activeRunSnapshot.value = snap
         audioHaptics.setAmbienceZone(snap.currentZone, active = true)
     }

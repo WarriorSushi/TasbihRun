@@ -101,8 +101,8 @@ fun SingleBeadTasbihWidget(
     var lastTapUptimeMs by remember { mutableLongStateOf(0L) }
 
     val maxTravelPx = with(density) { 148.dp.toPx() }
-    val flickVelocityThreshold = with(density) { -520.dp.toPx() }
-    val sprintFlickPxPerSec = with(density) { 1750.dp.toPx() }
+    val flickVelocityThreshold = with(density) { -380.dp.toPx() }
+    val sprintFlickPxPerSec = with(density) { 1650.dp.toPx() }
     val gentleEaseOut = remember { CubicBezierEasing(0.18f, 0.85f, 0.30f, 1.0f) }
     val gentleEaseIn = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
 
@@ -126,10 +126,10 @@ fun SingleBeadTasbihWidget(
         }
         onBeadAdvanced(clampedSpeed)
 
-        // Animate the bead cleanly to the top final point (1.0f), driving the runner 1:1 right into the globe at 1.0f!
-        val remainingFrac = (1.0f - startSlideFraction.coerceIn(0f, 1f)).coerceIn(0.04f, 1.0f)
-        val toGoalMs = (65 + (remainingFrac * (310 - clampedSpeed * 130)).toInt()).coerceIn(65, 340)
-        val arriveMs = (460 - (clampedSpeed * 180).toInt()).coerceIn(240, 480)
+        // Smooth, unhurried tactile bead depart & next-bead rise matching natural human stride cadence!
+        val remainingFrac = (1.0f - startSlideFraction.coerceIn(0f, 1f)).coerceIn(0.08f, 1.0f)
+        val toGoalMs = (240 + (remainingFrac * (300 - clampedSpeed * 130)).toInt()).coerceIn(220, 520)
+        val arriveMs = (480 - (clampedSpeed * 160).toInt()).coerceIn(300, 500)
 
         val dep = DepartingBeadAnim(
             id = (nextDepartId++).toLong(),
@@ -381,13 +381,14 @@ fun SingleBeadTasbihWidget(
                                 // Continuous 1:1 update every drag frame so the runner moves proportionally with the bead!
                                 onDragMotion(linearFraction.coerceAtLeast(0f), instantVy)
 
-                                // If the user slid the bead all the way to the top final point (>= 0.97), complete right now!
-                                if (linearFraction >= 0.97f && canAdvanceNow()) {
+                                // Seamlessly launch into the jump the moment a steady slide reaches 78% up the cord
+                                // (matching the exact point where the grounded runner reaches the takeoff mark — zero dead-stop!)
+                                if (linearFraction >= 0.78f && canAdvanceNow()) {
                                     completedDuringCurrentGesture = 1
                                     val vy = velocityTracker.calculateVelocity().y
-                                    val speedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.28f, 1.0f)
+                                    val speedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.35f, 1.0f)
                                     launchBeadAdvance(
-                                        startSlideFraction = 0.96f,
+                                        startSlideFraction = linearFraction.coerceIn(0.76f, 0.94f),
                                         flickSpeedFactor = speedFactor,
                                         startNewGestureAnchor = false
                                     )
@@ -404,12 +405,12 @@ fun SingleBeadTasbihWidget(
                                 }
                                 val vy = velocityTracker.calculateVelocity().y
                                 val currentSlide = activeBeadOffset.value
-                                // Intentional completion = either dragged near the top (>= 0.84) OR flicked briskly upward!
-                                // Otherwise (moved partway and stopped or pulled back down), the bead returns to rest and the runner stops in place!
-                                val isFastUpwardFlick = currentSlide >= 0.16f && vy < flickVelocityThreshold
-                                val reachedNearTop = currentSlide >= 0.84f
-                                val crossedThreshold = reachedNearTop || isFastUpwardFlick
-                                val flickSpeedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.18f, 1.0f)
+                                // Responsive, natural completion: either slid halfway up (>= 0.48) OR flicked upward!
+                                // If moved partway (< 0.48) and lowered/released back down, the runner gently brakes to a grounded stop!
+                                val isUpwardFlick = currentSlide >= 0.12f && vy < flickVelocityThreshold
+                                val reachedUpperHalf = currentSlide >= 0.48f
+                                val crossedThreshold = reachedUpperHalf || isUpwardFlick
+                                val flickSpeedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.24f, 1.0f)
 
                                 if (crossedThreshold && canAdvanceNow()) {
                                     bufferedSwipeUptimeMs = 0L
