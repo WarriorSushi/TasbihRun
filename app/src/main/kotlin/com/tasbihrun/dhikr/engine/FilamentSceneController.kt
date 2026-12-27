@@ -81,15 +81,19 @@ class FilamentSceneController(
         private const val VISIBLE_BAYS_AHEAD = 11
         private const val POOL_PER_ZONE = 13
 
-        // World-anchored golden globe spacing & fast-run 4-second momentum coasting geometry along -Z:
-        // When the bead isn't moved (at start, after landing a jump, or after pausing/releasing a bead drag),
-        // the runner runs forward at an energetic fast speed (~7.8..9.6 m/s) that smoothly degrades over 4.0 seconds to a stop!
-        private const val FIRST_GLOBE_Z = -18.5f
-        private const val GLOBE_SPACING_Z = 24.5f
-        private const val JUMP_HALF_SPAN_Z = 2.8f
-        private const val COAST_DEFAULT_START_SPEED = 7.8f
+        // World-anchored golden globe spacing, live thumb-coupled jump ascent, & 4-second fast-run coast decay along -Z:
+        // - Moving the bead 0.00 -> 0.44 sprints the runner along the ground right to takeoffZ;
+        // - Moving the bead 0.44 -> 0.76 lifts the runner cleanly up the first half of the jump parabola directly into the globe
+        //   so the runner STRIKES THE GOLDEN GLOBE right as the bead touches the top chevron (u == 0.76..0.86)!
+        // - When the bead isn't moved, the runner runs forward at a fast speed (~6.3 m/s) that smoothly degrades over 4.0s!
+        private const val FIRST_GLOBE_Z = -12.6f
+        private const val GLOBE_SPACING_Z = 14.8f
+        private const val JUMP_HALF_SPAN_Z = 2.15f
+        private const val BEAD_TAKEOFF_U = 0.36f
+        private const val BEAD_STRIKE_U = 0.68f
+        private const val COAST_DEFAULT_START_SPEED = 6.3f
         private const val COAST_DECAY_DURATION_SEC = 4.0f
-        private const val COAST_DECAY_EXPONENT = 1.15f
+        private const val COAST_DECAY_EXPONENT = 1.48f
         private const val VISIBLE_WORLD_GLOBES = 3
 
         // 12 Curated Chahar-Bagh Oasis Courtyard Garden Plots (legacy index compatibility)
@@ -225,6 +229,13 @@ class FilamentSceneController(
     private var timeSinceBeadMovedSec = 1f
     private var coastElapsedSec = 0f
     private var coastInitialSpeed = COAST_DEFAULT_START_SPEED
+
+    // Coupled bead-completion flight tracking so the runner hits the globe at the exact moment the bead crosses u = 1.0!
+    private var hasLiveBeadCompletingStream = false
+    private var activeCompletingBeadU = 0f
+    private var commitStartZ = 0f
+    private var commitStartBeadU = 0f
+    private var jumpLaunchBeadU = BEAD_TAKEOFF_U
 
     // Active ballistic jump parameters (locked cleanly at takeoff for a smooth, uninterrupted gravity parabola!)
     private var jumpGlobeIdx = 0
@@ -584,6 +595,11 @@ class FilamentSceneController(
         timeSinceBeadMovedSec = 1f
         coastElapsedSec = 0f
         coastInitialSpeed = COAST_DEFAULT_START_SPEED
+        hasLiveBeadCompletingStream = false
+        activeCompletingBeadU = 0f
+        commitStartZ = 0f
+        commitStartBeadU = 0f
+        jumpLaunchBeadU = BEAD_TAKEOFF_U
         jumpNormalizedU = 0f
         jumpCollectedApex = false
         burstTimer = -1f
@@ -671,14 +687,22 @@ class FilamentSceneController(
         if (runnerPhase == RunnerLocomotionPhase.POST_LANDING_ROLLOUT) {
             runnerPhase = RunnerLocomotionPhase.GROUNDED_APPROACH
         }
-        val takeoffZ = globeWorldZ(nextUncollectedGlobeIdx) + JUMP_HALF_SPAN_Z
-        beadAnchorRunnerZ = max(runnerZ, takeoffZ)
-        beadDragGoalZ = runnerZ
+        val targetGlobe = max(committedTargetGlobeIdx + 1, nextUncollectedGlobeIdx)
+        val takeoffZ = globeWorldZ(targetGlobe) + JUMP_HALF_SPAN_Z
+        val startRefZ = if (runnerPhase == RunnerLocomotionPhase.BALLISTIC_JUMP_ARC) {
+            jumpTouchdownZ
+        } else {
+            runnerZ
+        }
+        beadAnchorRunnerZ = max(startRefZ, takeoffZ)
+        beadDragGoalZ = beadAnchorRunnerZ
     }
 
     /**
-     * Smoothly drives the grounded runner forward at an energetic running pace while the user moves the bead.
-     * As soon as the bead stops moving, the runner smoothly degrades from that fast speed over 4.0 seconds!
+     * Moves the runner directly relative to the upward bead movement:
+     * - `0.00 -> 0.44` sprints along the ground from `beadAnchorRunnerZ` right to `takeoffZ`;
+     * - `0.44 -> 0.76` launches the runner smoothly up the first half of the jump parabola directly into `globeZ`!
+     * If the user stops moving the bead before completing, the runner lands gently forward and degrades speed over 4.0s!
      */
     fun onBeadDragMotion(dragFraction: Float, velocityNorm: Float) {
         if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
@@ -687,7 +711,7 @@ class FilamentSceneController(
         }
         val clamped = dragFraction.coerceIn(0f, 1f)
         val moveDelta = abs(clamped - lastBeadDragFraction)
-        if (moveDelta > 0.0025f) {
+        if (moveDelta > 0.002f) {
             lastBeadDragFraction = clamped
             timeSinceBeadMovedSec = 0f
             coastElapsedSec = 0f
@@ -695,49 +719,62 @@ class FilamentSceneController(
         if (clamped > beadPeakFraction) {
             val deltaFrac = clamped - beadPeakFraction
             beadPeakFraction = clamped
-            val takeoffZ = globeWorldZ(nextUncollectedGlobeIdx) + JUMP_HALF_SPAN_Z
-            if (beadAnchorRunnerZ > takeoffZ) {
-                val approachFrac = (beadPeakFraction / 0.78f).coerceIn(0f, 1f)
-                beadDragGoalZ = beadAnchorRunnerZ - approachFrac * (beadAnchorRunnerZ - takeoffZ)
+            val targetGlobe = max(committedTargetGlobeIdx + 1, nextUncollectedGlobeIdx)
+            val globeZ = globeWorldZ(targetGlobe)
+            val takeoffZ = globeZ + JUMP_HALF_SPAN_Z
+            if (beadAnchorRunnerZ < takeoffZ) {
+                beadAnchorRunnerZ = max(runnerZ, takeoffZ)
             }
-            if (deltaFrac > 0.0025f) {
-                if (runnerPhase == RunnerLocomotionPhase.GROUNDED_APPROACH) {
-                    val thumbPace = (7.8f + velocityNorm.coerceIn(0f, 1f) * 4.8f).coerceIn(7.8f, 12.6f)
-                    currentSpeed = max(currentSpeed, thumbPace * 0.88f)
-                    coastInitialSpeed = currentSpeed.coerceIn(COAST_DEFAULT_START_SPEED, 10.0f)
-                }
+            if (beadPeakFraction <= BEAD_TAKEOFF_U) {
+                val approachFrac = (beadPeakFraction / BEAD_TAKEOFF_U).coerceIn(0f, 1f)
+                beadDragGoalZ = beadAnchorRunnerZ - approachFrac * (beadAnchorRunnerZ - takeoffZ)
+            } else {
+                val ascentFrac = ((beadPeakFraction - BEAD_TAKEOFF_U) / (BEAD_STRIKE_U - BEAD_TAKEOFF_U)).coerceIn(0f, 1f)
+                beadDragGoalZ = takeoffZ - ascentFrac * (takeoffZ - globeZ)
+            }
+            if (deltaFrac > 0.002f && runnerPhase == RunnerLocomotionPhase.GROUNDED_APPROACH) {
+                val thumbPace = (9.5f + velocityNorm.coerceIn(0f, 1f) * 7.5f).coerceIn(9.5f, 17.0f)
+                currentSpeed = max(currentSpeed, thumbPace * 0.85f)
+                coastInitialSpeed = COAST_DEFAULT_START_SPEED
             }
         }
         timeSinceLastSwipeSec = 0f
-        flowIntensity = max(flowIntensity, (0.32f + velocityNorm.coerceIn(0f, 1f) * 0.58f).coerceIn(0.25f, 1f))
+        flowIntensity = max(flowIntensity, (0.34f + velocityNorm.coerceIn(0f, 1f) * 0.58f).coerceIn(0.25f, 1f))
     }
 
+    /**
+     * Receives the live 60/120Hz `curU` (`handoffU -> 1.00f`) of the departing bead as it crosses the top chevron,
+     * keeping the runner's sprint & parabolic leap locked so the golden globe is struck right at `curU == 1.00f`!
+     */
     fun onBeadCompletingProgress(completingFraction: Float) {
-        if (completingFraction >= 0.99f) {
+        val u = completingFraction.coerceIn(0f, 1f)
+        if (u > activeCompletingBeadU) {
+            activeCompletingBeadU = u
+        }
+        if (u >= 0.995f) {
             beadGestureActive = false
         }
     }
 
     /**
-     * If the user slides the bead partway and releases it without completing:
-     * keep running forward from that brisk speed and smoothly degrade to a stop over 4.0 seconds!
+     * If the user slides the bead partway and releases it back down without completing:
+     * never move backward; keep running forward from that spot and smoothly degrade over 4.0 seconds to a stop!
      */
     fun onBeadDragReleasedIncomplete() {
         beadGestureActive = false
         beadDragGoalZ = runnerZ
         timeSinceBeadMovedSec = 1f
         if (currentSpeed > 0.25f) {
-            coastInitialSpeed = currentSpeed.coerceIn(COAST_DEFAULT_START_SPEED * 0.90f, 10.0f)
+            coastInitialSpeed = COAST_DEFAULT_START_SPEED
             coastElapsedSec = 0f
         }
     }
 
     /**
-     * Commits the runner to sprint smoothly to takeoff, soar through a true symmetric gravity-parabola jump
-     * (hitting the golden globe at the weightless apex!), land cleanly in full running stride 2.8m past the globe,
-     * and run forward at fast speed degrading smoothly over 4.0 seconds when the bead isn't moved!
+     * Commits the runner to hit the upcoming golden globe in exact sync with the departing bead reaching `u = 1.00f`,
+     * land smoothly 2.15m past the globe in fast running stride, and degrade speed over 4.0 seconds when the bead isn't moved!
      */
-    fun triggerBeadLeap(flickSpeedFactor: Float = 0.55f) {
+    fun triggerBeadLeap(flickSpeedFactor: Float = 0.55f, handoffU: Float = -1f) {
         if (sceneMode != FilamentSceneMode.ACTIVE_RUN && sceneMode != FilamentSceneMode.ONBOARDING_STAGE) return
         onboardingAutoJumpTimer = 2.5f
         beadGestureActive = false
@@ -751,20 +788,38 @@ class FilamentSceneController(
         committedTargetGlobeIdx = max(committedTargetGlobeIdx + 1, nextUncollectedGlobeIdx)
         val queueBacklog = (committedTargetGlobeIdx - nextUncollectedGlobeIdx + 1).coerceAtLeast(1)
 
-        // Energetic athletic sprint envelope:
-        // Gentle slide/tap: ~10.8 m/s | Natural rhythm: ~12.6 m/s | Fast chained sprint: ~14.4..15.4 m/s!
-        val targetSpeed = (10.6f + effective * 3.8f + (queueBacklog - 1).coerceAtMost(2) * 0.8f).coerceIn(10.6f, 15.4f)
+        val targetSpeed = (11.8f + effective * 4.2f + (queueBacklog - 1).coerceAtMost(2) * 1.4f).coerceIn(11.8f, 17.8f)
         desiredRunSpeed = if (runnerPhase == RunnerLocomotionPhase.COMMITTED_RUN_TO_TAKEOFF) {
             max(desiredRunSpeed, targetSpeed)
         } else {
             targetSpeed
         }
 
+        if (handoffU >= 0f) {
+            hasLiveBeadCompletingStream = true
+            activeCompletingBeadU = handoffU.coerceIn(0f, 0.96f)
+            commitStartZ = runnerZ
+            commitStartBeadU = handoffU.coerceIn(0f, BEAD_TAKEOFF_U - 0.04f)
+        } else {
+            hasLiveBeadCompletingStream = false
+            activeCompletingBeadU = 0f
+        }
+
         if (runnerPhase == RunnerLocomotionPhase.GROUNDED_APPROACH ||
             runnerPhase == RunnerLocomotionPhase.POST_LANDING_ROLLOUT
         ) {
-            runnerPhase = RunnerLocomotionPhase.COMMITTED_RUN_TO_TAKEOFF
-            currentSpeed = max(currentSpeed, 8.2f + effective * 2.8f)
+            val targetIdx = nextUncollectedGlobeIdx
+            val takeoffZ = globeWorldZ(targetIdx) + JUMP_HALF_SPAN_Z
+            currentSpeed = max(currentSpeed, 10.6f + effective * 3.6f)
+            // If the upward drag already brought the bead into the jump zone (handoffU >= 0.44f) or runner reached takeoffZ,
+            // continue seamlessly along the same parabolic jump arc so the globe is struck immediately at the apex!
+            if (targetIdx == committedTargetGlobeIdx &&
+                (handoffU >= BEAD_TAKEOFF_U || runnerZ <= takeoffZ + 0.35f)
+            ) {
+                beginBallisticJumpForGlobe(targetIdx, launchBeadU = activeCompletingBeadU)
+            } else {
+                runnerPhase = RunnerLocomotionPhase.COMMITTED_RUN_TO_TAKEOFF
+            }
         }
 
         timeSinceLastSwipeSec = 0f
@@ -1060,19 +1115,21 @@ class FilamentSceneController(
         stepActiveRunInternal(dt, lookYOverride = null, camYOverride = null)
     }
 
-    private fun beginBallisticJumpForGlobe(globeIdx: Int) {
+    private fun beginBallisticJumpForGlobe(globeIdx: Int, launchBeadU: Float = BEAD_TAKEOFF_U) {
         runnerPhase = RunnerLocomotionPhase.BALLISTIC_JUMP_ARC
         jumpGlobeIdx = globeIdx
         jumpGlobeX = globeWorldX(globeIdx)
         jumpGlobeY = globeWorldY(globeIdx)
         jumpGlobeZ = globeWorldZ(globeIdx)
-        // Guarantee a minimum 2.6m pre-apex span even if the player started close to the globe!
-        jumpTakeoffZ = max(runnerZ, jumpGlobeZ + 2.6f)
-        runnerZ = min(runnerZ, jumpTakeoffZ)
+        // Preserve exact C0/C1 parabola geometry (globeZ + JUMP_HALF_SPAN_Z -> globeZ - JUMP_HALF_SPAN_Z)
+        // whether launching right at takeoffZ or handing off mid-ascent near the globe apex!
+        jumpTakeoffZ = max(runnerZ, jumpGlobeZ + JUMP_HALF_SPAN_Z)
         jumpTouchdownZ = jumpGlobeZ - JUMP_HALF_SPAN_Z
-        jumpAirSpeed = max(currentSpeed, desiredRunSpeed).coerceIn(10.4f, 14.0f)
+        jumpAirSpeed = max(currentSpeed, desiredRunSpeed).coerceIn(11.6f, 15.2f)
         currentSpeed = jumpAirSpeed
-        jumpNormalizedU = 0f
+        jumpLaunchBeadU = launchBeadU.coerceIn(0.35f, 0.84f)
+        val totalSpan = (jumpTakeoffZ - jumpTouchdownZ).coerceAtLeast(3.6f)
+        jumpNormalizedU = ((jumpTakeoffZ - runnerZ) / totalSpan).coerceIn(0f, 1f)
         jumpCollectedApex = false
     }
 
@@ -1111,44 +1168,79 @@ class FilamentSceneController(
 
         when (runnerPhase) {
             RunnerLocomotionPhase.GROUNDED_APPROACH -> {
-                runnerY = max(0f, runnerY - dt * 7.5f)
                 val nextIdx = nextUncollectedGlobeIdx
-                val nextTakeoffZ = globeWorldZ(nextIdx) + JUMP_HALF_SPAN_Z
+                val nextGlobeX = globeWorldX(nextIdx)
+                val nextGlobeY = globeWorldY(nextIdx)
+                val nextGlobeZ = globeWorldZ(nextIdx)
+                val nextTakeoffZ = nextGlobeZ + JUMP_HALF_SPAN_Z
                 val minUncollectedGuardZ = nextTakeoffZ + 0.35f
-                val isBeadActivelyMoving = beadGestureActive && timeSinceBeadMovedSec <= 0.10f && beadPeakFraction > 0.005f
+                val isBeadActivelyMoving = beadGestureActive && timeSinceBeadMovedSec <= 0.12f && beadPeakFraction > 0.004f
 
                 if (isBeadActivelyMoving) {
                     coastElapsedSec = 0f
-                    val distToDragGoal = (runnerZ - max(beadDragGoalZ, nextTakeoffZ)).coerceAtLeast(0f)
-                    val targetMoveSpeed = max(COAST_DEFAULT_START_SPEED, (distToDragGoal * 7.2f).coerceIn(7.8f, 12.2f))
-                    val maxDeltaV = (if (targetMoveSpeed > currentSpeed) 34f else 20f) * dt
-                    currentSpeed += (targetMoveSpeed - currentSpeed).coerceIn(-maxDeltaV, maxDeltaV)
-                    coastInitialSpeed = currentSpeed.coerceIn(COAST_DEFAULT_START_SPEED, 10.0f)
-                    runnerZ = max(nextTakeoffZ, runnerZ - currentSpeed * dt)
+                    val minAllowedZ = nextGlobeZ + 0.08f
+                    val desiredZ = max(beadDragGoalZ, minAllowedZ)
+                    val prevZ = runnerZ
+                    // Tightly locked 31ms feed-forward tracking so the runner moves directly with the thumb:
+                    // 0.00 -> 0.44 sprints to nextTakeoffZ; 0.44 -> 0.76 rises cleanly up the jump arc right to nextGlobeZ!
+                    val nextZ = runnerZ + (desiredZ - runnerZ) * min(1f, dt * 32f)
+                    runnerZ = min(prevZ, max(desiredZ, nextZ))
+                    if (dt > 0.0005f) {
+                        val instVel = ((prevZ - runnerZ) / dt).coerceIn(0f, 30f)
+                        currentSpeed = max(COAST_DEFAULT_START_SPEED, instVel)
+                    }
+                    coastInitialSpeed = COAST_DEFAULT_START_SPEED
+
+                    if (runnerZ < nextTakeoffZ - 0.02f) {
+                        // Runner is in the live pre-commit upward jump parabola (s in 0.00 -> 0.50)!
+                        val halfSpan = JUMP_HALF_SPAN_Z.coerceAtLeast(1.5f)
+                        val s = (0.5f * ((nextTakeoffZ - runnerZ) / halfSpan)).coerceIn(0f, 0.5f)
+                        val peakLift = (nextGlobeY - 0.88f).coerceAtLeast(0.82f)
+                        runnerY = (4f * peakLift * s * (1f - s)).coerceAtLeast(0f)
+                        activeJumpAnim = if (s < 0.17f) JumpAnimPhase.TAKEOFF else JumpAnimPhase.AIRBORNE
+                    } else {
+                        runnerY = max(0f, runnerY - dt * 7.5f)
+                    }
                 } else {
-                    // When the bead isn't moved: run forward at a fast speed that smoothly degrades over 4.0 seconds to 0!
+                    // When the bead isn't moved: if mid-air from an aborted partial drag, land smoothly forward (never freeze!),
+                    // and run forward at a fast speed (~6.3 m/s) that smoothly degrades over 4.0 seconds!
+                    if (runnerY > 0.02f) {
+                        runnerY = max(0f, runnerY - dt * 6.2f)
+                        activeJumpAnim = if (runnerY > 0.22f) JumpAnimPhase.AIRBORNE else JumpAnimPhase.LANDING
+                    } else {
+                        runnerY = 0f
+                    }
                     coastElapsedSec += dt
-                    val desiredCoastSpeed = computeCoastDecaySpeed(nextTakeoffZ)
-                    val maxDelta = (if (desiredCoastSpeed >= currentSpeed) 16f else 18f) * dt
+                    val safeForwardStopZ = min(minUncollectedGuardZ, nextGlobeZ + 0.55f)
+                    val guardFloorZ = if (runnerZ < minUncollectedGuardZ) safeForwardStopZ else minUncollectedGuardZ
+                    val desiredCoastSpeed = computeCoastDecaySpeed(guardFloorZ - 0.35f)
+                    val maxDelta = (if (desiredCoastSpeed >= currentSpeed) 18f else 20f) * dt
                     currentSpeed += (desiredCoastSpeed - currentSpeed).coerceIn(-maxDelta, maxDelta)
                     if (currentSpeed < 0.05f && (coastElapsedSec >= COAST_DECAY_DURATION_SEC || desiredCoastSpeed <= 0.01f)) {
                         currentSpeed = 0f
                     }
-                    runnerZ = max(minUncollectedGuardZ, runnerZ - currentSpeed * dt)
+                    runnerZ = max(guardFloorZ, runnerZ - currentSpeed * dt)
                 }
 
-                val desiredLaneX = if (laneOverrideTimer > 0f) {
+                val desiredLaneX = if (laneOverrideTimer > 0f && runnerY <= 0.05f) {
                     manualLaneIndex * 0.92f
+                } else if (runnerY > 0.05f) {
+                    nextGlobeX
                 } else if (isBeadActivelyMoving && currentSpeed > 3.5f) {
-                    globeWorldX(nextIdx) * 0.48f
+                    nextGlobeX * 0.72f
                 } else {
                     0f
                 }
+                val steerRate = if (runnerY > 0.05f) 12.0f else 6.0f
                 val prevX = runnerX
-                runnerX += (desiredLaneX - runnerX) * min(1f, dt * 4.8f)
+                runnerX += (desiredLaneX - runnerX) * min(1f, dt * steerRate)
                 val latVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
                 runnerBankDeg += ((-latVel * 3.2f).coerceIn(-7f, 7f) - runnerBankDeg) * min(1f, dt * 9f)
-                targetPitchDeg = -(currentSpeed * 0.30f).coerceIn(0f, 3.8f)
+                targetPitchDeg = if (runnerY > 0.05f) {
+                    2.6f
+                } else {
+                    -(currentSpeed * 0.30f).coerceIn(0f, 3.8f)
+                }
             }
 
             RunnerLocomotionPhase.COMMITTED_RUN_TO_TAKEOFF -> {
@@ -1158,34 +1250,72 @@ class FilamentSceneController(
                 val takeoffZ = globeWorldZ(targetIdx) + JUMP_HALF_SPAN_Z
                 val distToTakeoff = (runnerZ - takeoffZ).coerceAtLeast(0f)
 
-                // Energetic sprint acceleration up to desiredRunSpeed (with subtle distance assist on long stretches)
-                val sprintTarget = (desiredRunSpeed + (distToTakeoff - 10f).coerceAtLeast(0f) * 0.16f).coerceAtMost(16.0f)
-                val accel = (if (sprintTarget >= currentSpeed) 32f else 20f) * dt
+                val sprintTarget = (desiredRunSpeed + (distToTakeoff - 6f).coerceAtLeast(0f) * 0.55f).coerceAtMost(24.0f)
+                val accel = (if (sprintTarget >= currentSpeed) 68f else 28f) * dt
                 currentSpeed += (sprintTarget - currentSpeed).coerceIn(-accel, accel)
-                runnerZ -= currentSpeed * dt
+                val physicsNextZ = runnerZ - currentSpeed * dt
 
-                val steerGoalX = if (laneOverrideTimer > 0f && distToTakeoff > 2.8f) {
+                // Keep grounded sprint locked directly to the smooth Animatable curU (commitStartBeadU -> BEAD_TAKEOFF_U)
+                // with zero secondary filter lag so takeoff launches right at curU == 0.74f!
+                if (hasLiveBeadCompletingStream && targetIdx == committedTargetGlobeIdx) {
+                    activeCompletingBeadU = min(1f, activeCompletingBeadU + dt * 1.45f)
+                    val denom = (BEAD_TAKEOFF_U - commitStartBeadU).coerceAtLeast(0.06f)
+                    val groundFrac = ((activeCompletingBeadU - commitStartBeadU) / denom).coerceIn(0f, 1f)
+                    val startZ = max(commitStartZ, takeoffZ)
+                    val beadGroundZ = startZ - groundFrac * (startZ - takeoffZ)
+                    val maxCatchupZ = runnerZ - 42f * dt
+                    val coupledZ = max(beadGroundZ, maxCatchupZ)
+                    val effectiveZ = min(physicsNextZ, coupledZ)
+                    if (dt > 0.0005f) {
+                        currentSpeed = max(currentSpeed, ((runnerZ - effectiveZ) / dt).coerceAtMost(32f))
+                    }
+                    runnerZ = effectiveZ
+                } else {
+                    runnerZ = physicsNextZ
+                }
+
+                val steerGoalX = if (laneOverrideTimer > 0f && distToTakeoff > 2.4f) {
                     manualLaneIndex * 0.92f
                 } else {
-                    targetGlobeX * 0.85f
+                    targetGlobeX * 0.88f
                 }
                 val prevX = runnerX
-                runnerX += (steerGoalX - runnerX) * min(1f, dt * 7.5f)
+                runnerX += (steerGoalX - runnerX) * min(1f, dt * 9.0f)
                 val latVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
                 runnerBankDeg += ((-latVel * 3.5f).coerceIn(-8f, 8f) - runnerBankDeg) * min(1f, dt * 10f)
-                targetPitchDeg = -(currentSpeed * 0.32f).coerceIn(0f, 4.2f)
+                targetPitchDeg = -(currentSpeed * 0.30f).coerceIn(0f, 4.2f)
 
-                if (runnerZ <= takeoffZ + 0.08f) {
-                    beginBallisticJumpForGlobe(targetIdx)
+                if (runnerZ <= takeoffZ + 0.10f) {
+                    beginBallisticJumpForGlobe(
+                        globeIdx = targetIdx,
+                        launchBeadU = if (hasLiveBeadCompletingStream && targetIdx == committedTargetGlobeIdx) {
+                            activeCompletingBeadU
+                        } else {
+                            BEAD_TAKEOFF_U
+                        }
+                    )
                 }
             }
 
             RunnerLocomotionPhase.BALLISTIC_JUMP_ARC -> {
-                // Constant horizontal air momentum along a true symmetric gravity parabola y(u) = 4 * H * u * (1 - u)!
+                // Pre-apex ascent (takeoffZ -> globeZ) stays locked with the departing bead reaching u = 0.98..1.00
+                // so the runner ALWAYS hits the golden globe right as the bead reaches the top chevron, while
+                // post-apex descent (globeZ -> touchdownZ) follows pure constant-momentum gravity!
                 currentSpeed = jumpAirSpeed
-                runnerZ -= jumpAirSpeed * dt
+                val physicsNextZ = runnerZ - jumpAirSpeed * dt
+                if (!jumpCollectedApex && hasLiveBeadCompletingStream && jumpGlobeIdx == committedTargetGlobeIdx) {
+                    activeCompletingBeadU = min(1f, activeCompletingBeadU + dt * 1.75f)
+                    val strikeU = max(0.78f, jumpLaunchBeadU + 0.08f)
+                    val denom = (strikeU - jumpLaunchBeadU).coerceAtLeast(0.06f)
+                    val ascentFrac = ((activeCompletingBeadU - jumpLaunchBeadU) / denom).coerceIn(0f, 1f)
+                    val beadAscentZ = jumpTakeoffZ - ascentFrac * (jumpTakeoffZ - jumpGlobeZ)
+                    val maxCatchupZ = runnerZ - 38f * dt
+                    runnerZ = min(physicsNextZ, max(beadAscentZ, maxCatchupZ))
+                } else {
+                    runnerZ = physicsNextZ
+                }
 
-                val totalJumpSpan = (jumpTakeoffZ - jumpTouchdownZ).coerceAtLeast(4.0f)
+                val totalJumpSpan = (jumpTakeoffZ - jumpTouchdownZ).coerceAtLeast(3.6f)
                 val u = ((jumpTakeoffZ - runnerZ) / totalJumpSpan).coerceIn(0f, 1f)
                 jumpNormalizedU = u
 
@@ -1237,17 +1367,24 @@ class FilamentSceneController(
                     -2.2f * ((u - 0.5f) * 2f)
                 }
 
-                // Touchdown 2.8m PAST the globe in full fast running stride!
+                // Touchdown 2.15m PAST the globe in fast running stride (~6.3 m/s) that degrades over 4.0 seconds!
                 if (u >= 1.0f || runnerZ <= jumpTouchdownZ) {
                     runnerY = 0f
-                    landingAnimTimer = 0.22f
+                    landingAnimTimer = 0.20f
                     coastElapsedSec = 0f
-                    coastInitialSpeed = (jumpAirSpeed * 0.86f).coerceIn(8.2f, 9.8f)
+                    coastInitialSpeed = COAST_DEFAULT_START_SPEED
                     currentSpeed = coastInitialSpeed
                     timeSinceBeadMovedSec = 1f
                     if (committedTargetGlobeIdx >= nextUncollectedGlobeIdx) {
+                        commitStartZ = runnerZ
+                        commitStartBeadU = 0f
                         runnerPhase = RunnerLocomotionPhase.COMMITTED_RUN_TO_TAKEOFF
                     } else {
+                        hasLiveBeadCompletingStream = false
+                        if (beadGestureActive) {
+                            val nextTakeoff = globeWorldZ(nextUncollectedGlobeIdx) + JUMP_HALF_SPAN_Z
+                            beadAnchorRunnerZ = max(runnerZ, nextTakeoff)
+                        }
                         runnerPhase = RunnerLocomotionPhase.POST_LANDING_ROLLOUT
                     }
                 }
@@ -1846,7 +1983,7 @@ class FilamentSceneController(
                 JumpAnimPhase.NONE -> when {
                     !isMoving -> findClip("idle")
                     landingAnimTimer > 0.04f && currentSpeed < 6.8f -> findClip("jumpland", "jog")
-                    currentSpeed > 7.2f -> findClip("sprint", "jog", "run")
+                    currentSpeed > 5.3f -> findClip("sprint", "jog", "run")
                     else -> findClip("jog", "run", "walk")
                 }
             }
@@ -1865,13 +2002,13 @@ class FilamentSceneController(
 
             // Lock playback cadence naturally to ground stride speed across Sprint -> Jog -> Idle over the 4s decay!
             val rate = when (jumpAnimPhase) {
-                JumpAnimPhase.TAKEOFF -> 1.20f
+                JumpAnimPhase.TAKEOFF -> 1.22f
                 JumpAnimPhase.AIRBORNE -> 0.72f
                 JumpAnimPhase.LANDING -> 1.18f
                 JumpAnimPhase.NONE -> when {
                     !isMoving -> 0.80f
-                    currentSpeed > 7.2f -> (currentSpeed / 9.4f).coerceIn(0.84f, 1.34f)
-                    else -> (0.36f + currentSpeed * 0.132f).coerceIn(0.46f, 1.32f)
+                    currentSpeed > 5.3f -> (currentSpeed / 8.2f).coerceIn(0.82f, 1.42f)
+                    else -> (0.38f + currentSpeed * 0.145f).coerceIn(0.46f, 1.25f)
                 }
             }
             val curDur = animator.getAnimationDuration(curAnimIdx).coerceAtLeast(0.1f)
@@ -2000,13 +2137,13 @@ class FilamentSceneController(
                 val cardOpacity = if (slot == 0) {
                     1.0f
                 } else {
-                    ((27.5f - distAhead) / 6.5f).coerceIn(0f, 1f)
+                    ((18.5f - distAhead) / 4.8f).coerceIn(0f, 1f)
                 }
                 val cardScale = if (slot == 0) 1.0f else (0.76f + 0.24f * cardOpacity)
                 setEntityTransform(vis.rootEntity, gx, hoverY, gz, 0f, cardScale)
                 vis.frontMatInstance.setParameter("opacity", cardOpacity)
                 vis.stemMatInstance.setParameter("opacity", cardOpacity)
-                val haloFade = (1f - ((distAhead - 50f) / 18f).coerceIn(0f, 1f)).coerceIn(0.32f, 1f)
+                val haloFade = (1f - ((distAhead - 34f) / 14f).coerceIn(0f, 1f)).coerceIn(0.32f, 1f)
                 vis.haloMatInstance.setParameter("intensity", (0.82f + 0.14f * sin(elapsedTimeSec * 2.8f + seqIdx)) * haloFade)
                 vis.rimSheenMatInstance.setParameter("opacity", haloFade.coerceIn(0.55f, 1.0f))
             }

@@ -2,6 +2,7 @@ package com.tasbihrun.dhikr.ui.components
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +78,9 @@ private class DepartingCordBead(
  *   becomes the new active bead at `u_handoff - 1.0f` — guaranteeing 0.00px position continuity and preserved velocity
  *   with zero 1-frame jumps, zero flicker, and zero touch lockout!
  */
+private const val AUTO_COMMIT_CORD_U = 0.68f
+private val DepartMomentumEasing = CubicBezierEasing(0.12f, 0.34f, 0.28f, 1.0f)
+
 @Composable
 fun SingleBeadTasbihWidget(
     beadPosition: BeadPosition,
@@ -89,7 +94,7 @@ fun SingleBeadTasbihWidget(
     onDragMotion: (fraction: Float, velocityNorm: Float) -> Unit,
     onDragReleasedIncomplete: () -> Unit = {},
     onBeadCompletingProgress: (fraction: Float) -> Unit = {},
-    onBeadAdvanced: (flickSpeedFactor: Float) -> Unit,
+    onBeadAdvanced: (flickSpeedFactor: Float, handoffU: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -160,9 +165,9 @@ fun SingleBeadTasbihWidget(
         if (startNewGestureAnchor) {
             onDragStart()
         }
-        onBeadAdvanced(clampedSpeed)
+        onBeadAdvanced(clampedSpeed, clampedHandoffU.coerceIn(0f, 1f))
 
-        // 1. Departing bead continues seamlessly from exact clampedHandoffU -> 1.38f!
+        // 1. Departing bead continues seamlessly with preserved initial momentum from exact clampedHandoffU -> 1.36f!
         val dep = DepartingCordBead(
             id = (nextDepartId++).toLong(),
             cordU = Animatable(clampedHandoffU)
@@ -174,14 +179,15 @@ fun SingleBeadTasbihWidget(
         }
 
         scope.launch {
-            val exitTargetU = 1.38f
+            val exitTargetU = 1.36f
             val distRemaining = (exitTargetU - clampedHandoffU).coerceAtLeast(0.10f)
-            val departDurationMs = ((distRemaining / velCordUnitsPerSec.coerceAtLeast(2.6f)) * 950f)
-                .toInt()
-                .coerceIn(190, 460)
+            // Tuned so clampedHandoffU -> 1.00f (top chevron) takes ~155ms from 0.74f and ~265ms from a low flick,
+            // matching the runner's exact athletic leap into the golden globe at curU == 1.00f!
+            val baseDur = 210f + distRemaining * 270f - clampedSpeed * 55f
+            val departDurationMs = baseDur.toInt().coerceIn(250, 480)
             dep.cordU.animateTo(
                 targetValue = exitTargetU,
-                animationSpec = tween(durationMillis = departDurationMs, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = departDurationMs, easing = DepartMomentumEasing)
             ) {
                 val curU = value
                 onBeadCompletingProgress(curU.coerceIn(0f, 1f))
@@ -207,6 +213,26 @@ fun SingleBeadTasbihWidget(
                     stiffness = 290f
                 )
             )
+        }
+    }
+
+    // Safety watcher: if finger reaches the top commit zone while cooldown has a few ms remaining,
+    // fire automatically the instant cooldown clears so a held top bead never stalls!
+    LaunchedEffect(isFingerDragging, fingerCordU >= AUTO_COMMIT_CORD_U, completedDuringCurrentGesture) {
+        if (isFingerDragging && !completedDuringCurrentGesture && fingerCordU >= AUTO_COMMIT_CORD_U) {
+            while (isFingerDragging && !completedDuringCurrentGesture && fingerCordU >= AUTO_COMMIT_CORD_U) {
+                if (canAdvanceNow()) {
+                    completedDuringCurrentGesture = true
+                    handOffBeadAdvance(
+                        handoffU = fingerCordU,
+                        upwardVelocityPxPerSec = dragTravelPx * 3.4f,
+                        flickSpeedFactor = 0.62f,
+                        startNewGestureAnchor = false
+                    )
+                    break
+                }
+                delay(16L)
+            }
         }
     }
 
@@ -446,14 +472,16 @@ fun SingleBeadTasbihWidget(
                                 val instantVy = (-dragAmount * 60f / sprintFlickPxPerSec).coerceIn(0f, 1f)
                                 onDragMotion(clampedU.coerceIn(0f, 1f), instantVy)
 
-                                // Seamless automatic handoff right as a steady slide reaches 80% up the cord!
-                                if (clampedU >= 0.80f && canAdvanceNow()) {
+                                // Seamless automatic handoff as the bead enters the upper jump zone (74% up the cord)
+                                // so over the final 74% -> 100% glide through the golden chevron, the runner leaps and
+                                // hits the golden globe at the exact frame the bead reaches 100%!
+                                if (clampedU >= AUTO_COMMIT_CORD_U && canAdvanceNow()) {
                                     completedDuringCurrentGesture = true
                                     val vyPxPerSec = abs(minOf(0f, velocityTracker.calculateVelocity().y))
-                                    val speedFactor = (vyPxPerSec / sprintFlickPxPerSec).coerceIn(0.34f, 1.0f)
+                                    val speedFactor = (vyPxPerSec / sprintFlickPxPerSec).coerceIn(0.38f, 1.0f)
                                     handOffBeadAdvance(
                                         handoffU = clampedU,
-                                        upwardVelocityPxPerSec = maxOf(vyPxPerSec, dragTravelPx * 3.2f),
+                                        upwardVelocityPxPerSec = maxOf(vyPxPerSec, dragTravelPx * 3.4f),
                                         flickSpeedFactor = speedFactor,
                                         startNewGestureAnchor = false
                                     )
@@ -470,7 +498,7 @@ fun SingleBeadTasbihWidget(
                                 isFingerDragging = false
 
                                 val isUpwardFlick = currentU >= 0.10f && rawVy < flickVelocityThreshold
-                                val reachedUpperHalf = currentU >= 0.46f
+                                val reachedUpperHalf = currentU >= 0.38f
                                 val crossedThreshold = reachedUpperHalf || isUpwardFlick
                                 val flickSpeedFactor = (upVelPxPerSec / sprintFlickPxPerSec).coerceIn(0.24f, 1.0f)
 

@@ -382,11 +382,11 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         audioHaptics.onBeadDragTick(fraction)
     }
 
-    fun onBeadAdvanced(flickSpeedFactor: Float = 0.55f) {
-        val machine = stateMachine ?: return
+    fun onBeadAdvanced(flickSpeedFactor: Float = 0.55f): Boolean {
+        val machine = stateMachine ?: return false
         val now = System.currentTimeMillis()
         val result = machine.advanceBead(now)
-        if (!result.advanced) return
+        if (!result.advanced) return false
 
         _activeRunSnapshot.value = result.snapshot
         _flowStreak.value = _flowStreak.value + 1
@@ -406,6 +406,7 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
             }
             finishRunAndPersist(result.completionSummary, delayForFinalLeapMs = 860L)
         }
+        return true
     }
 
     fun onNoorOrbCollected() {

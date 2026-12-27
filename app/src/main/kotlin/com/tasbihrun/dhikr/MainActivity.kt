@@ -201,8 +201,6 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val noorOrbsCollected by viewModel.noorOrbsCollected.collectAsState()
     val medallionHitCounter by viewModel.medallionHitCounter.collectAsState()
     val completionSummary by viewModel.completionSummary.collectAsState()
-    val leapTrigger by viewModel.leapTriggerCounter.collectAsState()
-    val latestFlickSpeed by viewModel.latestFlickSpeedFactor.collectAsState()
 
     val hostView = LocalView.current
     val useDarkStatusIcons = !themeColors.isDark && !showOnboarding &&
@@ -243,12 +241,6 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     DisposableEffect(filamentController) {
         onDispose {
             filamentController.destroy()
-        }
-    }
-
-    LaunchedEffect(leapTrigger) {
-        if (leapTrigger > 0L) {
-            filamentController.triggerBeadLeap(latestFlickSpeed)
         }
     }
 
@@ -473,8 +465,10 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                                     onBeadCompletingProgress = { frac ->
                                         filamentController.onBeadCompletingProgress(frac)
                                     },
-                                    onBeadAdvanced = { speedFactor ->
-                                        viewModel.onBeadAdvanced(speedFactor)
+                                    onBeadAdvanced = { speedFactor, handoffU ->
+                                        if (viewModel.onBeadAdvanced(speedFactor)) {
+                                            filamentController.triggerBeadLeap(speedFactor, handoffU)
+                                        }
                                     }
                                 )
                             }
