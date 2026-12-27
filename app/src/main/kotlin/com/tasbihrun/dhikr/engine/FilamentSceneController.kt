@@ -129,6 +129,12 @@ class FilamentSceneController(
     private var burstMedallionVisual: MedallionBillboardRenderer.MedallionVisualEntity? = null
     private var shockwaveVisual: MedallionBillboardRenderer.ShockwaveVisualEntity? = null
 
+    // Per-bay water tracking buffers filled during layoutTrackBays
+    private val waterBayCentersZ = FloatArray(AnimatedWaterAndMotes.MAX_WATER_BAYS)
+    private val waterBayIsOasis = BooleanArray(AnimatedWaterAndMotes.MAX_WATER_BAYS)
+    private var waterBayCount = 0
+    private var smoothedCamX = 0f
+
     private var sceneMode: FilamentSceneMode = FilamentSceneMode.COURTYARD_PREVIEW
     private var isRunningLoop = false
     private var lastFrameNanos = 0L
@@ -410,7 +416,7 @@ class FilamentSceneController(
     }
 
     private fun globeWorldY(seqIdx: Int): Float =
-        if (seqIdx > 0 && seqIdx % 5 == 0) 1.56f else 1.18f
+        if (seqIdx > 0 && seqIdx % 4 == 2) 2.02f else 1.74f
 
     // --- Public State & Interaction Hooks ---
 
@@ -433,7 +439,8 @@ class FilamentSceneController(
         dragBoostDecayTimer = 0f
         manualLaneIndex = 0
         laneOverrideTimer = 0f
-        smoothedFov = 48.0
+        smoothedFov = 51.0
+        smoothedCamX = 0f
         landingCamDip = 0f
         nextUncollectedGlobeIdx = 0
         committedTargetGlobeIdx = -1
@@ -632,18 +639,15 @@ class FilamentSceneController(
             isSanctuary = false
         )
         layoutTrackBays(baseProgress = 0.06f, fixedZoneOnly = WorldZone.ZONE_1_TWILIGHT_COURTYARD)
-        waterAndMotes.update(
+        waterAndMotes.updateBayWaterAndEffects(
             timeSec = elapsedTimeSec,
             dt = dt,
-            runnerX = 0f,
-            runnerY = 0f,
             runnerZ = runnerZ,
             worldProgress = 0.06f,
-            flowIntensity = 0.35f,
-            showWaterPools = true,
-            isZone4Oasis = false,
-            showMotes = false,
-            showTrailAndDoves = false
+            waterBayCentersZ = waterBayCentersZ,
+            waterBayIsOasis = waterBayIsOasis,
+            waterBayCount = waterBayCount,
+            showDovesInSky = false
         )
         waterAndMotes.updateLanternHalos(
             timeSec = elapsedTimeSec,
@@ -699,17 +703,17 @@ class FilamentSceneController(
             currentSpeed += (desiredRunSpeed - currentSpeed) * min(1f, dt * 8.5f)
             runnerZ -= currentSpeed * dt
 
-            // Runner stays grounded running down the marble promenade until entering the final 4.3m leap window!
+            // Runner stays grounded running down the runway until entering the final 4.6m leap window to hit the higher globe!
             val updatedDist = runnerZ - targetGlobeZ
-            val leapWindow = 4.3f
+            val leapWindow = 4.6f
             if (updatedDist in -0.5f..leapWindow) {
                 inApproachLeap = true
                 val leapT = (1f - (updatedDist / leapWindow)).coerceIn(0f, 1f)
-                val peakLift = (targetGlobeY - 0.88f).coerceAtLeast(0.42f)
+                val peakLift = (targetGlobeY - 0.96f).coerceAtLeast(0.76f)
                 runnerY = sin(leapT * PI.toFloat()) * peakLift
             } else {
                 inApproachLeap = false
-                runnerY = max(0f, runnerY - dt * 4.5f)
+                runnerY = max(0f, runnerY - dt * 4.8f)
             }
 
             // Carve smoothly into the golden globe's lane as we run/sprint up to it!
@@ -786,27 +790,24 @@ class FilamentSceneController(
             isSanctuary = false
         )
 
-        // 3. Track Architecture + Unbroken Rippling/Flowing Water Channels
+        // 3. Multi-Biome Track Architecture + Per-Bay Calm Liquid-Glass Water (vanishes cleanly in Desert & Meadow!)
         val activeZone = WorldZone.forProgress(worldProgress)
         layoutTrackBays(baseProgress = worldProgress, fixedZoneOnly = null)
-        waterAndMotes.update(
+        waterAndMotes.updateBayWaterAndEffects(
             timeSec = elapsedTimeSec,
             dt = dt,
-            runnerX = runnerX,
-            runnerY = runnerY,
             runnerZ = runnerZ,
             worldProgress = worldProgress,
-            flowIntensity = flowIntensity,
-            showWaterPools = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD || activeZone == WorldZone.ZONE_4_DAWN_OASIS),
-            isZone4Oasis = (activeZone == WorldZone.ZONE_4_DAWN_OASIS),
-            showMotes = false,
-            showTrailAndDoves = true
+            waterBayCentersZ = waterBayCentersZ,
+            waterBayIsOasis = waterBayIsOasis,
+            waterBayCount = waterBayCount,
+            showDovesInSky = true
         )
         waterAndMotes.updateLanternHalos(
             timeSec = elapsedTimeSec,
             runnerZ = runnerZ,
             worldProgress = worldProgress,
-            showHalos = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD || activeZone == WorldZone.ZONE_2_GARDEN_CLOISTER)
+            showHalos = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD)
         )
         layoutGardenSproutsInRun()
 
@@ -822,24 +823,20 @@ class FilamentSceneController(
             inLeap = inApproachLeap
         )
 
-        // 5. Render the 3 World-Anchored Golden Globes + Thin Connector Lines + Crisp Hovering Word Cards
+        // 5. Render the 3 Elevated World-Anchored Golden Globes + Long Thin Lines + High Hovering Word Cards
         updateWorldGlobesAndCards(dt)
 
-        // 6. Smooth speed-reactive camera FOV & follow damping
-        val speedNormForFov = ((currentSpeed - 2.5f) / 15.0f).coerceIn(0f, 1f)
-        val targetFov = 47.5 + speedNormForFov * 5.8 + (if (inApproachLeap) 1.2 else 0.0)
-        smoothedFov += (targetFov - smoothedFov) * min(1.0, dt * 4.5)
-        landingCamDip *= (1f - min(1f, dt * 7.5f))
-        camera.setProjection(smoothedFov, viewportAspect, 0.15, 210.0, Camera.Fov.VERTICAL)
+        // 6. 100% Level, Rock-Steady Steadicam (ZERO pitch/yaw/dip/FOV tilting of the runway on any jump!)
+        smoothedCamX += (runnerX * 0.14f - smoothedCamX) * min(1f, dt * 4.0f)
+        camera.setProjection(51.0, viewportAspect, 0.15, 220.0, Camera.Fov.VERTICAL)
 
-        val camFollowX = runnerX * 0.34f
-        val camY = 3.12f + runnerY * 0.24f - landingCamDip
-        val camZ = runnerZ + 9.4f + speedNormForFov * 0.65f
-        val lookY = 1.38f + runnerY * 0.18f
+        val camY = 3.74f
+        val camZ = runnerZ + 9.8f
+        val lookY = 2.22f
         val lookZ = runnerZ - 14.0f
         camera.lookAt(
-            camFollowX.toDouble(), camY.toDouble(), camZ.toDouble(),
-            (camFollowX * 0.55f).toDouble(), lookY.toDouble(), lookZ.toDouble(),
+            smoothedCamX.toDouble(), camY.toDouble(), camZ.toDouble(),
+            smoothedCamX.toDouble(), lookY.toDouble(), lookZ.toDouble(),
             0.0, 1.0, 0.0
         )
     }
@@ -914,12 +911,13 @@ class FilamentSceneController(
     private fun layoutTrackBays(baseProgress: Float, fixedZoneOnly: WorldZone?) {
         val usedCounts = IntArray(4)
         var portalUsed = 0
-        var desertArchUsed = 0
+        val desertArchUsed = 0
         var showHorizonDome = false
         var horizonDomeZ = -60f
+        waterBayCount = 0
 
         val currentBayIdx = floor(runnerZ / BAY_LENGTH).toInt()
-        val progressPerBay = 1f / ((totalTargetCount ?: 100).coerceAtLeast(33) * 0.42f)
+        val progressPerBay = 1f / ((totalTargetCount ?: 70).coerceAtLeast(52) * 0.68f)
 
         for (offset in -1..VISIBLE_BAYS_AHEAD) {
             val bayIdx = currentBayIdx - offset
@@ -932,7 +930,6 @@ class FilamentSceneController(
                 WorldZone.forProgress(bayProgress)
             }
 
-            // Keep Zone 1's reflecting water channels unbroken from bay to bay!
             val poolIdx = if (zoneBayPools[zone.index] != null) zone.index else 0
             val pool = zoneBayPools[poolIdx]
             if (pool != null && usedCounts[poolIdx] < pool.instances.size) {
@@ -945,6 +942,15 @@ class FilamentSceneController(
                 setEntityTransform(inst.root, 0f, 0f, bayCenterZ, 0f, 1f)
             }
 
+            // Record per-bay water tiles strictly for Courtyard & Dawn Oasis bays (never in Open Desert or Olive Meadow!)
+            if ((zone == WorldZone.ZONE_1_TWILIGHT_COURTYARD || zone == WorldZone.ZONE_4_DAWN_OASIS) &&
+                waterBayCount < AnimatedWaterAndMotes.MAX_WATER_BAYS
+            ) {
+                waterBayCentersZ[waterBayCount] = bayCenterZ
+                waterBayIsOasis[waterBayCount] = (zone == WorldZone.ZONE_4_DAWN_OASIS)
+                waterBayCount++
+            }
+
             if (zone == WorldZone.ZONE_1_TWILIGHT_COURTYARD && abs(bayIdx) % 3 == 2) {
                 val pPool = zone1PortalPool
                 if (pPool != null && portalUsed < pPool.instances.size) {
@@ -955,17 +961,6 @@ class FilamentSceneController(
                         pPool.inScene[slot] = true
                     }
                     setEntityTransform(inst.root, 0f, 0f, bayCenterZ - BAY_LENGTH * 0.5f, 0f, 1f)
-                }
-            } else if (zone == WorldZone.ZONE_3_DESERT_BRIDGE && abs(bayIdx) % 2 == 1) {
-                val aPool = zone3ArchPool
-                if (aPool != null && desertArchUsed < aPool.instances.size) {
-                    val slot = desertArchUsed++
-                    val inst = aPool.instances[slot]
-                    if (!aPool.inScene[slot]) {
-                        scene.addEntities(inst.entities)
-                        aPool.inScene[slot] = true
-                    }
-                    setEntityTransform(inst.root, 0f, 0f, bayCenterZ, 0f, 1f)
                 }
             } else if (zone == WorldZone.ZONE_4_DAWN_OASIS && offset == VISIBLE_BAYS_AHEAD - 1) {
                 showHorizonDome = true
@@ -1014,7 +1009,7 @@ class FilamentSceneController(
     }
 
     private fun layoutGardenSproutsInRun() {
-        if (sproutedGardenCount <= 0) {
+        if (sproutedGardenCount <= 0 || WorldZone.forProgress(worldProgress) == WorldZone.ZONE_3_DESERT_BRIDGE) {
             hideAllSanctuaryProps()
             return
         }
@@ -1035,7 +1030,7 @@ class FilamentSceneController(
                 scene.addEntities(inst.entities)
                 pool.inScene[slot] = true
             }
-            val side = if (i % 2 == 0) -3.4f else 3.4f
+            val side = if (i % 2 == 0) -5.35f else 5.35f
             val zPos = (currentBayIdx - (i / 2) - 1) * (BAY_LENGTH * 0.65f)
             setEntityTransform(inst.root, side, 0f, zPos, if (side < 0) 25f else -25f, 1.0f)
         }

@@ -202,10 +202,10 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     }
 
     /**
-     * Root entity sits at the exact center of the 3D Golden Globe (0, 0, 0).
-     * - [haloEntity]: Tight 0.82m soft warm aura hugging the 0.20m-radius golden globe (ZERO random dots!).
-     * - [stemEntity]: Thin vertical line from y = +0.20m (top of globe) to y = +0.76m (bottom of card).
-     * - [frontFaceEntity]: Crisp wide hovering card (2.26m wide x 0.85m tall) centered at y = +1.17m!
+     * Root entity sits at the exact center of the elevated 3D Golden Globe (0, 0, 0).
+     * - [haloEntity]: Tight 0.84m soft warm aura hugging the 0.20m-radius golden globe.
+     * - [stemEntity]: Long, sleek, thin vertical golden line from y = +0.20m (top of globe) up to y = +1.34m (bottom of card).
+     * - [frontFaceEntity]: Crisp wide hovering card (2.30m wide x 0.86m tall) centered high up at y = +1.76m above the globe!
      */
     fun createMedallionVisual(
         phrase: DhikrPhrase,
@@ -217,22 +217,22 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val root = em.create()
         tm.create(root)
 
-        // 1. Wide Hovering Arabic + English Card above the globe
+        // 1. Wide Hovering Arabic + English Card high above the elevated golden globe
         val card = em.create()
         tm.create(card, tm.getInstance(root), floatArrayOf(
-            2.26f, 0f, 0f, 0f,
-            0f, 0.85f, 0f, 0f,
+            2.30f, 0f, 0f, 0f,
+            0f, 0.86f, 0f, 0f,
             0f, 0f, 1f, 0f,
-            0f, 1.17f, 0.02f, 1f
+            0f, 1.76f, 0.02f, 1f
         ))
 
-        // 2. Thin Vertical Golden Connecting Line (globe top y=0.20 -> card base y=0.76, center y=0.48, height=0.58)
+        // 2. Long Thin Vertical Golden Connecting Line (globe top y=0.20 -> card base y=1.34, center y=0.77, height=1.16)
         val stem = em.create()
         tm.create(stem, tm.getInstance(root), floatArrayOf(
             0.14f, 0f, 0f, 0f,
-            0f, 0.58f, 0f, 0f,
+            0f, 1.16f, 0f, 0f,
             0f, 0f, 1f, 0f,
-            0f, 0.48f, 0.01f, 1f
+            0f, 0.77f, 0.01f, 1f
         ))
 
         // 3. Tight Soft Golden Aura around the tiny 3D Golden Globe at (0, 0, 0)

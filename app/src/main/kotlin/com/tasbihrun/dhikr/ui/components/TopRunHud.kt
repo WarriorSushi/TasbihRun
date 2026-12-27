@@ -16,7 +16,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -175,8 +177,9 @@ fun TopRunHud(
                     }
                 }
 
-                // Clean Solid Center Counter Pill
+                // Clean Solid Center Counter Pill with Smooth Horizontal Marquee for Long Dhikr Names!
                 val flash = hitBorderFlash.value
+                @OptIn(ExperimentalFoundationApi::class)
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = PureCardWhite,
@@ -189,54 +192,83 @@ fun TopRunHud(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            val displayNum = if (snapshot.stageTarget != null) snapshot.stageCount else snapshot.totalCount
-                            AnimatedContent(
-                                targetState = displayNum,
-                                transitionSpec = {
-                                    (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(140)))
-                                        .togetherWith(slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(120)))
-                                },
-                                label = "beadOdometer"
-                            ) { count ->
-                                Text(
-                                    text = "$count",
-                                    color = InkPrimary,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (snapshot.stageTarget != null) {
-                                Text(
-                                    text = " / ${snapshot.stageTarget}",
-                                    color = InkSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = StoneSurfaceSubtle
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    val displayNum = if (snapshot.stageTarget != null) snapshot.stageCount else snapshot.totalCount
+                                    AnimatedContent(
+                                        targetState = displayNum,
+                                        transitionSpec = {
+                                            (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(140)))
+                                                .togetherWith(slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(120)))
+                                        },
+                                        label = "beadOdometer"
+                                    ) { count ->
+                                        Text(
+                                            text = "$count",
+                                            color = InkPrimary,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (snapshot.stageTarget != null) {
+                                        Text(
+                                            text = "/${snapshot.stageTarget}",
+                                            color = InkSecondary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = snapshot.currentDhikr.displayTitle,
-                                color = EmeraldBrand,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = snapshot.currentDhikr.displayTitle,
+                                    color = EmeraldBrand,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .basicMarquee(
+                                            iterations = Int.MAX_VALUE,
+                                            repeatDelayMillis = 900,
+                                            initialDelayMillis = 450,
+                                            velocity = 34.dp
+                                        )
+                                )
+                            }
                         }
 
                         if (showEnglishMeaning) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = snapshot.currentDhikr.englishMeaning,
                                 color = InkSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        repeatDelayMillis = 1200,
+                                        initialDelayMillis = 800,
+                                        velocity = 28.dp
+                                    )
                             )
                         }
 

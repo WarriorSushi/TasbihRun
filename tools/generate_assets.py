@@ -217,7 +217,9 @@ def create_material_library():
     trav_norm_img = load_brightened_image(t_norm, "trav_norm.png", 512, is_data=True)
     sand_bright_img = load_brightened_image(s_color, "sandstone_sunlit.png", 512, lift=(0.68, 0.62, 0.52), bias=(0.30, 0.25, 0.17))
     sand_norm_img = load_brightened_image(s_norm, "sand_norm.png", 512, is_data=True)
-    dune_bright_img = load_brightened_image(g_color, "dune_golden.png", 512, lift=(0.72, 0.58, 0.42), bias=(0.28, 0.20, 0.12))
+    terracotta_img = load_brightened_image(t_color, "terracotta_path.png", 512, lift=(0.76, 0.42, 0.28), bias=(0.24, 0.10, 0.06))
+    sand_trail_img = load_brightened_image(s_color, "desert_trail.png", 512, lift=(0.82, 0.62, 0.38), bias=(0.20, 0.14, 0.07))
+    dune_bright_img = load_brightened_image(g_color, "dune_golden.png", 512, lift=(0.78, 0.62, 0.42), bias=(0.30, 0.21, 0.11))
     dune_norm_img = load_brightened_image(g_norm, "dune_norm.png", 512, is_data=True)
     wood_color_img = load_brightened_image(w_color, "wood_color.png", 512)
     wood_norm_img = load_brightened_image(w_norm, "wood_norm.png", 512, is_data=True)
@@ -227,6 +229,9 @@ def create_material_library():
         "marble_star": make_pbr_material("MarbleStarFloor", marble_star_img, marble_norm_img, roughness=0.20),
         "marble_diamond": make_pbr_material("MarbleDiamondFloor", marble_diamond_img, marble_norm_img, roughness=0.20),
         "marble_ivory": make_pbr_material("MarbleIvoryFloor", marble_ivory_img, marble_norm_img, roughness=0.16),
+        "terracotta_path": make_pbr_material("TerracottaGardenPath", terracotta_img, marble_norm_img, roughness=0.44),
+        "desert_trail": make_pbr_material("DesertCaravanTrail", sand_trail_img, sand_norm_img, roughness=0.66),
+        "emerald_inlay": make_pbr_material("EmeraldJadeInlay", base_color=(0.09, 0.42, 0.33, 1.0), roughness=0.22),
         "limestone": make_pbr_material("AndalusianLimestone", limestone_bright_img, trav_norm_img, roughness=0.46),
         "limestone_warm": make_pbr_material("AndalusianLimestoneWarm", limestone_warm_img, trav_norm_img, roughness=0.52),
         "sandstone": make_pbr_material("SandstoneBlocks", sand_bright_img, sand_norm_img, roughness=0.58),
@@ -241,7 +246,7 @@ def create_material_library():
             emission_color=(1.0, 0.64, 0.20, 1.0),
             emission_strength=3.6,
         ),
-        "garden_grass": make_pbr_material("GardenGrass", base_color=(0.18, 0.33, 0.19, 1.0), roughness=0.82),
+        "garden_grass": make_pbr_material("GardenGrass", base_color=(0.16, 0.40, 0.20, 1.0), roughness=0.78, double_sided=True),
         "olive_foliage": make_pbr_material("OliveFoliage", base_color=(0.28, 0.42, 0.26, 1.0), roughness=0.74),
         "cypress_foliage": make_pbr_material("CypressFoliage", base_color=(0.15, 0.32, 0.19, 1.0), roughness=0.76),
         "palm_foliage": make_pbr_material("PalmFoliage", base_color=(0.24, 0.44, 0.20, 1.0), roughness=0.68, double_sided=True),
@@ -1028,121 +1033,32 @@ def build_zone1_portal_arch():
 
 
 # ==============================================================================
-# ZONE 2: OPEN GARDEN & FOUNTAIN CLOISTER (MATCHES USER'S REFERENCE IMAGE 1:1!)
+# ZONE 2: OPEN WILDFLOWER, OLIVE & FOUNTAIN MEADOW (ZERO PILLARS! TERRACOTTA PATH!)
 # ==============================================================================
 def build_zone2_cloister_bay():
     reset_scene()
     mats = create_material_library()
 
-    # Luminous cream-ivory diamond-inlaid marble walkway
-    add_box("Walkway", (3.85, BAY_LEN, 0.36), (0.0, 0.0, -0.18), mats["marble_diamond"], uv_scale=0.52)
-
+    # Distinct Warm Andalusian Burnt-Terracotta Garden Runway with Cream-Stone & Moss Edging!
+    add_box("TerracottaRunway", (3.55, BAY_LEN, 0.34), (0.0, 0.0, -0.17), mats["terracotta_path"], uv_scale=0.58)
     for side in (-1, 1):
-        # Delicate classical turned stone balustrades lining the walkway cleanly!
-        add_classical_baluster_section(f"Z2Bal_{side}", side * 2.08, 0.0, BAY_LEN, mats)
+        # Low natural garden kerbstone & emerald-moss trim (NO pillars, NO walls, wide-open garden horizon!)
+        add_box(f"MeadowKerb_{side}", (0.28, BAY_LEN, 0.14), (side * 1.88, 0.0, 0.03), mats["limestone_warm"], uv_scale=0.45)
 
-        # Open sunlit garden pocket with lush grass
-        add_box(f"GardenLawn_{side}", (6.5, BAY_LEN, 0.24), (side * 5.45, 0.0, -0.22), mats["garden_grass"], 0.35)
-
-        # Tiered cream-stone fountain brimming with glowing turquoise water neatly inside the garden bay!
-        add_sculpted_fountain(side * 5.15, -2.5, -0.10, mats)
-
-        # Brightened Mediterranean Olive Trees, Cypresses & Bushes positioned behind colonnade (never poking through columns!)
-        import_community_mesh(
-            os.path.join(COMM_QENV, "nature_pack__CommonTree_1.glb" if side < 0 else "nature_pack__CommonTree_2.glb"),
-            target_height=4.0,
-            loc_xyz=(side * 5.85, 2.8, -0.10),
-            rot_xyz=(0.0, 0.0, side * 0.9),
-            foliage_mat=mats["olive_foliage"],
-            bark_mat=mats["bark_warm"],
-        )
-        import_community_mesh(
-            os.path.join(COMM_QENV, "nature_pack__PineTree_2.glb"),
-            target_height=5.6,
-            loc_xyz=(side * 6.35, -4.4, -0.10),
-            foliage_mat=mats["cypress_foliage"],
-            bark_mat=mats["bark_warm"],
-        )
-        import_community_mesh(
-            os.path.join(COMM_QENV, "nature_pack__Bush_2.glb"),
-            target_height=0.88,
-            loc_xyz=(side * 3.10, 3.4, -0.10),
-            foliage_mat=mats["olive_foliage"],
-        )
-        import_community_mesh(
-            os.path.join(COMM_QENV, "nature_pack__Bush_1.glb"),
-            target_height=0.82,
-            loc_xyz=(side * 3.05, -4.2, -0.10),
-            foliage_mat=mats["cypress_foliage"],
-        )
-
-        # Grand bright cream-limestone Andalusian colonnade arcade framing the walkway + wrought-iron hanging lanterns!
-        add_andalusian_arch_bay(
-            f"Z2PavArch_{side}",
-            x_center=side * 2.92,
-            y_center=-3.0,
-            span_y=5.6,
-            thickness_x=0.46,
-            spring_z=3.45,
-            top_z=6.25,
-            mat=mats["limestone"],
-            pointed=False,
-        )
-        add_classical_column(f"Z2ColA_{side}", side * 2.92, -5.8, 3.48, mats["limestone"], radius=0.22)
-        add_classical_column(f"Z2ColB_{side}", side * 2.92, -0.2, 3.48, mats["limestone"], radius=0.22)
-        add_box(f"Z2PavFrieze_{side}", (0.64, 6.0, 0.24), (side * 2.92, -3.0, 6.34), mats["limestone_warm"], 0.35)
-        add_box(f"Z2PavCap_{side}", (0.90, 6.1, 0.22), (side * 2.92, -3.0, 6.56), mats["limestone"], 0.35)
-
-        # Wrought-iron scroll lantern bracket projecting gracefully inward toward walkway (EXACTLY like reference image!)
-        add_box(f"Z2Bracket_{side}", (0.85, 0.06, 0.06), (side * 2.52, -0.2, 4.88), mats["wrought_iron"], 0.5)
-        add_polyhaven_hanging_lantern(side * 2.18, -0.2, 4.88, mats, drop=0.92)
-
-        # Outer garden cloister pavilion arcade behind fountain & olive trees
-        add_andalusian_arch_bay(
-            f"Z2BackArch_{side}",
-            x_center=side * 7.6,
-            y_center=2.5,
-            span_y=6.0,
-            thickness_x=0.46,
-            spring_z=3.2,
-            top_z=5.7,
-            mat=mats["limestone_warm"],
-            pointed=True,
-        )
-        add_classical_column(f"Z2BackCol_{side}", side * 7.6, -0.5, 3.22, mats["limestone_warm"], radius=0.22)
-        add_box(f"Z2BackCap_{side}", (0.82, 6.2, 0.28), (side * 7.6, 2.5, 5.84), mats["limestone"], 0.35)
-
-    export_glb("zone2_cloister_bay.glb")
-
-
-# ==============================================================================
-# ZONE 3: SUNLIT DESERT ARCH CAUSEWAY (55-80%)
-# ==============================================================================
-def build_zone3_desert_bridge_bay():
-    reset_scene()
-    mats = create_material_library()
-
-    add_box("BridgeDeck", (3.95, BAY_LEN, 0.62), (0.0, 0.0, -0.31), mats["sandstone"], uv_scale=0.36)
-    add_box("BridgePier", (3.55, 2.2, 5.2), (0.0, 0.0, -3.0), mats["sandstone"], uv_scale=0.30)
-
-    for side in (-1, 1):
-        add_box(f"Parapet_{side}", (0.44, BAY_LEN, 0.78), (side * 2.02, 0.0, 0.39), mats["sandstone"], uv_scale=0.40)
-        add_box(f"ParapetCap_{side}", (0.54, BAY_LEN, 0.14), (side * 2.02, 0.0, 0.83), mats["limestone"], uv_scale=0.40)
-
-        mesh = bpy.data.meshes.new(f"DesertDunes_{side}")
+        # Wide rolling green meadow lawns stretching smoothly outward on both sides
+        mesh = bpy.data.meshes.new(f"MeadowHill_{side}")
         bm = bmesh.new()
-        nx, ny = 16, 6
+        nx, ny = 12, 6
         grid = []
         for ix in range(nx + 1):
             row = []
             fx = ix / nx
-            px = side * (2.6 + (fx ** 1.12) * 58.0)
+            px = side * (1.98 + (fx ** 1.15) * 44.0)
             for iy in range(ny + 1):
                 fy = iy / ny
                 py = -BAY_LEN * 0.5 + fy * BAY_LEN
-                ridge = math.sin(fx * math.pi * 2.2 + (0.25 if side > 0 else 0.65)) * (1.35 + fx * 1.1)
-                ripple = math.cos(fy * math.tau) * 0.28 * (0.25 + fx)
-                pz = -2.35 + ridge + ripple + (fx ** 1.25) * 5.2
+                gentle_roll = math.sin(fx * math.pi * 1.8 + (0.2 if side > 0 else 0.7)) * (0.55 + fx * 1.4)
+                pz = -0.06 + gentle_roll * (fx ** 0.75) + (fx ** 1.4) * 2.4
                 row.append(bm.verts.new((px, py, pz)))
             grid.append(row)
         for ix in range(nx):
@@ -1152,13 +1068,122 @@ def build_zone3_desert_bridge_bay():
                 else:
                     bm.faces.new((grid[ix][iy + 1], grid[ix + 1][iy + 1], grid[ix + 1][iy], grid[ix][iy]))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        for f in bm.faces:
+            if f.normal.z < 0.0:
+                f.normal_flip()
+        bm.to_mesh(mesh)
+        bm.free()
+        hill_obj = bpy.data.objects.new(f"MeadowHill_{side}", mesh)
+        hill_obj.data.materials.append(mats["garden_grass"])
+        bpy.context.collection.objects.link(hill_obj)
+        set_smooth(hill_obj, True)
+        box_uv_project(hill_obj, scale=0.18)
+
+        # Open garden fountain & blooming wildflowers beside the terracotta path
+        add_sculpted_fountain(side * 4.55, -2.2 if side < 0 else 2.2, -0.04, mats)
+
+        for fy in (-4.2, -0.6, 3.2):
+            import_community_mesh(
+                os.path.join(COMM_QENV, "nature_pack__Flowers.glb"),
+                target_height=0.78,
+                loc_xyz=(side * 2.48, fy, 0.0),
+            )
+            import_community_mesh(
+                os.path.join(COMM_QENV, "nature_pack__Bush_2.glb"),
+                target_height=0.82,
+                loc_xyz=(side * 2.95, fy + 1.4, 0.0),
+                foliage_mat=mats["olive_foliage"],
+            )
+
+        # Mediterranean Olive & Cypress trees dotting the open rolling hillside (NO colonnade walls or pillars!)
+        import_community_mesh(
+            os.path.join(COMM_QENV, "nature_pack__CommonTree_1.glb" if side < 0 else "nature_pack__CommonTree_2.glb"),
+            target_height=4.4,
+            loc_xyz=(side * 6.8, 3.2 if side < 0 else -3.0, 0.15),
+            rot_xyz=(0.0, 0.0, side * 0.9),
+            foliage_mat=mats["olive_foliage"],
+            bark_mat=mats["bark_warm"],
+        )
+        import_community_mesh(
+            os.path.join(COMM_QENV, "nature_pack__PineTree_2.glb"),
+            target_height=5.8,
+            loc_xyz=(side * 9.5, -3.8 if side < 0 else 3.6, 0.45),
+            foliage_mat=mats["cypress_foliage"],
+            bark_mat=mats["bark_warm"],
+        )
+
+    export_glb("zone2_cloister_bay.glb")
+
+
+# ==============================================================================
+# ZONE 3: VAST OPEN GOLDEN DESERT SANDS (ZERO PILLARS! ZERO WALLS! DESERT TRAIL!)
+# ==============================================================================
+def build_zone3_desert_bridge_bay():
+    reset_scene()
+    mats = create_material_library()
+
+    # Completely Distinct Open Desert Caravan Runway:
+    # Weathered ochre-sandstone flagstones & timber sleepers set directly into the desert sand (ZERO parapet walls!)
+    add_box("DesertCaravanBase", (3.35, BAY_LEN, 0.24), (0.0, 0.0, -0.13), mats["desert_trail"], uv_scale=0.44)
+    # Recessed cross-plank / desert flagstone joints every 2.0m for rich desert trail texture
+    for step_i in range(6):
+        sy = -5.0 + step_i * 2.0
+        add_box(f"DesertFlagstone_{step_i}", (3.16, 1.78, 0.05), (0.0, sy, 0.005), mats["sandstone"], uv_scale=0.46)
+
+    for side in (-1, 1):
+        # Seamless 360-degree Sweeping Golden Sand Dunes starting right at the edge of the desert trail (x = +-1.48m -> +-72m!)
+        # Soft windblown sand drifts gently overlap the trail edges so the trail feels nestled right in the living desert!
+        mesh = bpy.data.meshes.new(f"DesertDunes_{side}")
+        bm = bmesh.new()
+        nx, ny = 20, 8
+        grid = []
+        for ix in range(nx + 1):
+            row = []
+            fx = ix / nx
+            px = side * (1.46 + (fx ** 1.32) * 68.0)
+            for iy in range(ny + 1):
+                fy = iy / ny
+                py = -BAY_LEN * 0.5 + fy * BAY_LEN
+                # At ix == 0 (fx == 0), windblown sand drift scallops softly along the trail edge (z ~ 0.02..0.05m)
+                edge_drift = (1.0 - min(1.0, fx * 6.0)) * (0.028 + 0.018 * math.sin(fy * math.tau * 2.0 + side))
+                # Majestic sweeping Sahara/Arabian dune crests rising smoothly in the distance (periodic in fy so bays tile seamlessly!)
+                dune_swell = (
+                    math.sin(fx * math.pi * 2.6 + (0.15 if side > 0 else 0.85)) * (1.65 * (fx ** 0.72))
+                    + math.cos(fy * math.tau + fx * 3.0) * 0.24 * (fx ** 0.65)
+                )
+                horizon_rise = (fx ** 1.45) * 7.2
+                pz = -0.02 + edge_drift + dune_swell + horizon_rise
+                row.append(bm.verts.new((px, py, pz)))
+            grid.append(row)
+        for ix in range(nx):
+            for iy in range(ny):
+                if side > 0:
+                    bm.faces.new((grid[ix][iy], grid[ix + 1][iy], grid[ix + 1][iy + 1], grid[ix][iy + 1]))
+                else:
+                    bm.faces.new((grid[ix][iy + 1], grid[ix + 1][iy + 1], grid[ix + 1][iy], grid[ix][iy]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        for f in bm.faces:
+            if f.normal.z < 0.0:
+                f.normal_flip()
         bm.to_mesh(mesh)
         bm.free()
         dune_obj = bpy.data.objects.new(f"DesertDunes_{side}", mesh)
         dune_obj.data.materials.append(mats["desert_dune"])
         bpy.context.collection.objects.link(dune_obj)
         set_smooth(dune_obj, True)
-        box_uv_project(dune_obj, scale=0.10)
+        box_uv_project(dune_obj, scale=0.09)
+
+        # Occasional low weathered sandstone desert way-stone / boulder far out in the dunes (NO pillars!)
+        add_cylinder(
+            f"DesertBoulder_{side}",
+            0.65,
+            0.42,
+            0.45,
+            7,
+            (side * (8.5 if side > 0 else 11.2), 2.4 * side, 0.55),
+            mats["sandstone"],
+            smooth=False,
+        )
 
     export_glb("zone3_desert_bridge_bay.glb")
 
@@ -1178,15 +1203,18 @@ def build_zone3_monumental_arch():
 
 
 # ==============================================================================
-# ZONE 4: GOLDEN DAWN OASIS (80-100%)
+# ZONE 4: OPEN SUNLIT DAWN PALM OASIS (ZERO SIDE PILLARS! EMERALD-IVORY RUNWAY!)
 # ==============================================================================
 def build_zone4_oasis_bay():
     reset_scene()
     mats = create_material_library()
 
+    # Luminous Ivory Alabaster Runway inlaid with twin Emerald-Jade & Gold Ribbons!
     add_box("Walkway", (3.85, BAY_LEN, 0.36), (0.0, 0.0, -0.18), mats["marble_ivory"], uv_scale=0.48)
-
     for side in (-1, 1):
+        add_box(f"EmeraldInlay_{side}", (0.16, BAY_LEN, 0.02), (side * 1.56, 0.0, 0.005), mats["emerald_inlay"], 0.50)
+        add_box(f"GoldInlay_{side}", (0.05, BAY_LEN, 0.022), (side * 1.44, 0.0, 0.006), mats["brass"], 0.50)
+
         add_box(f"CurbIn_{side}", (0.24, BAY_LEN, 0.40), (side * 2.02, 0.0, -0.16), mats["limestone"], 0.42)
         add_box(f"CurbOut_{side}", (0.30, BAY_LEN, 0.40), (side * 3.92, 0.0, -0.16), mats["limestone"], 0.42)
         add_box(f"PoolBasin_{side}", (1.76, BAY_LEN, 0.14), (side * 2.97, 0.0, -0.38), mats["pool_basin"], 0.30)
@@ -1195,12 +1223,53 @@ def build_zone4_oasis_bay():
         add_box(f"FlowerPlanter_{side}", (1.30, 8.6, 0.28), (side * 4.72, 0.0, 0.14), mats["limestone"], 0.40)
         add_box(f"FlowerSoil_{side}", (1.08, 8.3, 0.24), (side * 4.72, 0.0, 0.17), mats["soil"], 0.40)
 
+        # Open golden desert dunes extending beyond the palm oasis terrace (NO enclosing colonnade pillars!)
+        mesh = bpy.data.meshes.new(f"OasisHorizonDune_{side}")
+        bm = bmesh.new()
+        nx, ny = 10, 6
+        grid = []
+        for ix in range(nx + 1):
+            row = []
+            fx = ix / nx
+            px = side * (7.2 + (fx ** 1.25) * 52.0)
+            for iy in range(ny + 1):
+                fy = iy / ny
+                py = -BAY_LEN * 0.5 + fy * BAY_LEN
+                pz = -0.12 + math.sin(fx * math.pi * 2.0 + side * 0.4) * (0.9 * fx) + (fx ** 1.4) * 4.8
+                row.append(bm.verts.new((px, py, pz)))
+            grid.append(row)
+        for ix in range(nx):
+            for iy in range(ny):
+                if side > 0:
+                    bm.faces.new((grid[ix][iy], grid[ix + 1][iy], grid[ix + 1][iy + 1], grid[ix][iy + 1]))
+                else:
+                    bm.faces.new((grid[ix][iy + 1], grid[ix + 1][iy + 1], grid[ix + 1][iy], grid[ix][iy]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        for f in bm.faces:
+            if f.normal.z < 0.0:
+                f.normal_flip()
+        bm.to_mesh(mesh)
+        bm.free()
+        odune = bpy.data.objects.new(f"OasisHorizonDune_{side}", mesh)
+        odune.data.materials.append(mats["desert_dune"])
+        bpy.context.collection.objects.link(odune)
+        set_smooth(odune, True)
+        box_uv_project(odune, scale=0.10)
+
         palm_file = "nature_pack__PalmTree_1.glb" if side < 0 else "nature_pack__PalmTree_2.glb"
         import_community_mesh(
             os.path.join(COMM_QENV, palm_file),
             target_height=7.4,
-            loc_xyz=(side * 5.15, -2.5 if side < 0 else 2.2, 0.0),
+            loc_xyz=(side * 5.25, -2.6 if side < 0 else 2.4, 0.0),
             rot_xyz=(0.0, 0.0, 0.9 if side < 0 else -1.2),
+            foliage_mat=mats["palm_foliage"],
+            bark_mat=mats["bark_warm"],
+        )
+        import_community_mesh(
+            os.path.join(COMM_QENV, "nature_pack__PalmTree_2.glb" if side < 0 else "nature_pack__PalmTree_1.glb"),
+            target_height=6.4,
+            loc_xyz=(side * 6.55, 2.8 if side < 0 else -2.8, 0.0),
+            rot_xyz=(0.0, 0.0, -0.6 if side < 0 else 0.7),
             foliage_mat=mats["palm_foliage"],
             bark_mat=mats["bark_warm"],
         )
@@ -1216,22 +1285,6 @@ def build_zone4_oasis_bay():
                 target_height=0.72,
                 loc_xyz=(side * 4.58, fy + 0.9, 0.24),
             )
-
-        for bay_y in (-3.0, 3.0):
-            add_andalusian_arch_bay(
-                f"Z4Arch_{side}_{int(bay_y)}",
-                x_center=side * 7.05,
-                y_center=bay_y,
-                span_y=6.0,
-                thickness_x=0.45,
-                spring_z=3.15,
-                top_z=5.45,
-                mat=mats["limestone"],
-                pointed=True,
-            )
-        for col_y in (-6.0, 0.0):
-            add_classical_column(f"Z4Col_{side}_{int(col_y)}", side * 7.05, col_y, 3.18, mats["limestone"], radius=0.22)
-        add_box(f"Z4Cornice_{side}", (0.85, BAY_LEN, 0.30), (side * 7.05, 0.0, 5.56), mats["limestone"], 0.35)
 
     export_glb("zone4_oasis_bay.glb")
 

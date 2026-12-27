@@ -146,18 +146,18 @@ enum class WorldZone(
     val startProgress: Float,
     val endProgress: Float
 ) {
-    ZONE_1_TWILIGHT_COURTYARD(0, "Twilight Reflecting Courtyard", 0.00f, 0.25f),
-    ZONE_2_GARDEN_CLOISTER(1, "Garden & Fountain Cloister", 0.25f, 0.55f),
-    ZONE_3_DESERT_BRIDGE(2, "Desert Arch Causeway", 0.55f, 0.80f),
-    ZONE_4_DAWN_OASIS(3, "Golden Dawn Oasis", 0.80f, 1.00f);
+    ZONE_1_TWILIGHT_COURTYARD(0, "Twilight Courtyard", 0.00f, 0.22f),
+    ZONE_3_DESERT_BRIDGE(2, "Open Desert Sands", 0.22f, 0.52f),
+    ZONE_2_GARDEN_CLOISTER(1, "Wildflower & Olive Meadow", 0.52f, 0.76f),
+    ZONE_4_DAWN_OASIS(3, "Golden Dawn Oasis", 0.76f, 1.00f);
 
     companion object {
         fun forProgress(progress: Float): WorldZone {
             val p = progress.coerceIn(0f, 1f)
             return when {
-                p < 0.25f -> ZONE_1_TWILIGHT_COURTYARD
-                p < 0.55f -> ZONE_2_GARDEN_CLOISTER
-                p < 0.80f -> ZONE_3_DESERT_BRIDGE
+                p < 0.22f -> ZONE_1_TWILIGHT_COURTYARD
+                p < 0.52f -> ZONE_3_DESERT_BRIDGE
+                p < 0.76f -> ZONE_2_GARDEN_CLOISTER
                 else -> ZONE_4_DAWN_OASIS
             }
         }
@@ -276,7 +276,7 @@ enum class SanctuaryAtmosphere(
     val worldProgress: Float
 ) {
     GOLDEN_DAWN("Golden Dawn", 0.94f),
-    FAJR_SUNRISE("Fajr Sunrise", 0.66f),
+    FAJR_SUNRISE("Fajr Sunrise", 0.36f),
     STARLIT_TWILIGHT("Starlit Night", 0.08f)
 }
 

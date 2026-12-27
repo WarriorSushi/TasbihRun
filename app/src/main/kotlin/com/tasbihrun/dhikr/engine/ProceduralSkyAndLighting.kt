@@ -64,21 +64,21 @@ class ProceduralSkyAndLighting(
             fogColor = floatArrayOf(0.32f, 0.28f, 0.44f),
             fogDensity = 0.0044f
         ),
-        // Zone 2 (25–55%): Open Garden & Fountain Cloister — bold diagonal colonnade & baluster shadows over bright marble!
+        // Preset 1 (Zone 2: Wildflower & Olive Meadow, 52–76%): Warm golden-peach morning sky over rolling green hills & terracotta path!
         ZoneSkyPreset(
-            zenithRgb = floatArrayOf(0.07f, 0.11f, 0.26f),
-            midSkyRgb = floatArrayOf(0.20f, 0.23f, 0.42f),
-            horizonRgb = floatArrayOf(0.82f, 0.58f, 0.52f),
-            groundBounceRgb = floatArrayOf(0.52f, 0.44f, 0.36f),
-            starDensity = 1.0f,
-            sunDir = normalize(0.64f, -0.46f, 0.61f),
-            sunDiscColor = floatArrayOf(1.00f, 0.88f, 0.72f),
-            sunDiscStrength = 0.48f,
-            sunLux = 96_000f,
-            iblIntensity = 26_000f,
-            lanternIntensityCandela = 3_000f,
-            fogColor = floatArrayOf(0.54f, 0.42f, 0.48f),
-            fogDensity = 0.0036f
+            zenithRgb = floatArrayOf(0.28f, 0.48f, 0.74f),
+            midSkyRgb = floatArrayOf(0.76f, 0.74f, 0.80f),
+            horizonRgb = floatArrayOf(0.98f, 0.86f, 0.68f),
+            groundBounceRgb = floatArrayOf(0.56f, 0.52f, 0.40f),
+            starDensity = 0.0f,
+            sunDir = normalize(-0.62f, -0.44f, 0.65f),
+            sunDiscColor = floatArrayOf(1.00f, 0.94f, 0.78f),
+            sunDiscStrength = 2.0f,
+            sunLux = 116_000f,
+            iblIntensity = 29_000f,
+            lanternIntensityCandela = 180f,
+            fogColor = floatArrayOf(0.92f, 0.84f, 0.70f),
+            fogDensity = 0.0020f
         ),
         // Zone 3 (55–80%): Open Desert Arch Causeway — dramatic long golden sunrise shadows across sandstone!
         ZoneSkyPreset(
@@ -366,11 +366,12 @@ class ProceduralSkyAndLighting(
             scene.indirectLight = indirectLights[zone.index]
         }
 
-        // Smooth segment interpolation across the 4 zone presets (anchors at 0.10, 0.40, 0.68, 0.92)
+        // Smooth segment interpolation matching WorldZone order:
+        // 0: Courtyard (0..0.22) -> 2: Open Desert (0.22..0.52) -> 1: Olive Meadow (0.52..0.76) -> 3: Dawn Oasis (0.76..1.00)
         val (idxA, idxB, t) = when {
-            p < 0.25f -> Triple(0, 1, ((p - 0.10f) / 0.30f).coerceIn(0f, 1f))
-            p < 0.55f -> Triple(1, 2, ((p - 0.40f) / 0.28f).coerceIn(0f, 1f))
-            p < 0.80f -> Triple(2, 3, ((p - 0.68f) / 0.24f).coerceIn(0f, 1f))
+            p < 0.22f -> Triple(0, 2, ((p - 0.12f) / 0.16f).coerceIn(0f, 1f))
+            p < 0.52f -> Triple(2, 1, ((p - 0.40f) / 0.18f).coerceIn(0f, 1f))
+            p < 0.76f -> Triple(1, 3, ((p - 0.64f) / 0.16f).coerceIn(0f, 1f))
             else -> Triple(3, 3, 0f)
         }
         val a = presets[idxA]
