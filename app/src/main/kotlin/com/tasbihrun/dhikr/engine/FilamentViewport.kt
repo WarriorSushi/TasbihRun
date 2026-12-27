@@ -32,6 +32,7 @@ fun FilamentViewport(
     sceneMode: FilamentSceneMode,
     onboardingStep: Int = 0,
     worldProgress: Float,
+    completedBeadsCount: Int = 0,
     totalTarget: Int?,
     currentDhikr: DhikrPhrase,
     mistFactor: Float,
@@ -60,9 +61,10 @@ fun FilamentViewport(
         controller.setOnboardingStageStep(onboardingStep)
     }
 
-    LaunchedEffect(worldProgress, totalTarget, currentDhikr, mistFactor, sproutedCount, isRunPaused) {
+    LaunchedEffect(worldProgress, completedBeadsCount, totalTarget, currentDhikr, mistFactor, sproutedCount, isRunPaused) {
         controller.updateRunState(
             progress = worldProgress,
+            completedCount = completedBeadsCount,
             totalTarget = totalTarget,
             dhikr = currentDhikr,
             mist = mistFactor,

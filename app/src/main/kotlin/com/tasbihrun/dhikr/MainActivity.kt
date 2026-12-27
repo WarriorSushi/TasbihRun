@@ -307,6 +307,7 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
             sceneMode = sceneMode,
             onboardingStep = onboardingStep,
             worldProgress = activeRun?.worldProgress ?: 0.06f,
+            completedBeadsCount = activeRun?.totalCount ?: 0,
             totalTarget = activeRun?.totalTarget,
             currentDhikr = activeRun?.currentDhikr ?: DhikrPhrase.SUBHANALLAHI_WA_BIHAMDIHI,
             mistFactor = activeRun?.mistFactor ?: 0f,

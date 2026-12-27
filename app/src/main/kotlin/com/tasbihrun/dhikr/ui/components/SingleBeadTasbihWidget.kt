@@ -78,7 +78,7 @@ private class DepartingCordBead(
  *   becomes the new active bead at `u_handoff - 1.0f` — guaranteeing 0.00px position continuity and preserved velocity
  *   with zero 1-frame jumps, zero flicker, and zero touch lockout!
  */
-private const val AUTO_COMMIT_CORD_U = 0.68f
+private const val AUTO_COMMIT_CORD_U = 0.62f
 private val DepartMomentumEasing = CubicBezierEasing(0.12f, 0.34f, 0.28f, 1.0f)
 
 @Composable
@@ -497,8 +497,8 @@ fun SingleBeadTasbihWidget(
                                 val currentU = fingerCordU
                                 isFingerDragging = false
 
-                                val isUpwardFlick = currentU >= 0.10f && rawVy < flickVelocityThreshold
-                                val reachedUpperHalf = currentU >= 0.38f
+                                val isUpwardFlick = currentU >= 0.09f && rawVy < flickVelocityThreshold
+                                val reachedUpperHalf = currentU >= 0.36f
                                 val crossedThreshold = reachedUpperHalf || isUpwardFlick
                                 val flickSpeedFactor = (upVelPxPerSec / sprintFlickPxPerSec).coerceIn(0.24f, 1.0f)
 
