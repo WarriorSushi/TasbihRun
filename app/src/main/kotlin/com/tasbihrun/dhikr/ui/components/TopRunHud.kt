@@ -137,8 +137,15 @@ fun TopRunHud(
         }
     }
 
+    val rawBarProgress = when {
+        snapshot.stageTarget != null && snapshot.stageTarget > 0 ->
+            (snapshot.stageCount.toFloat() / snapshot.stageTarget.toFloat()).coerceIn(0f, 1f)
+        snapshot.totalTarget != null && snapshot.totalTarget > 0 ->
+            (snapshot.totalCount.toFloat() / snapshot.totalTarget.toFloat()).coerceIn(0f, 1f)
+        else -> snapshot.worldProgress.coerceIn(0f, 1f)
+    }
     val animatedProgress by animateFloatAsState(
-        targetValue = snapshot.worldProgress.coerceIn(0f, 1f),
+        targetValue = rawBarProgress,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "journeyProgress"
     )
@@ -155,7 +162,7 @@ fun TopRunHud(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -193,7 +200,7 @@ fun TopRunHud(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = snapshot.currentDhikr.displayTitle,
@@ -272,52 +279,63 @@ fun TopRunHud(
                 }
             }
 
-            // 2. Thicker Luminous Golden Progress Bar BELOW the Card and ABOVE the Counter Pill!
+            // 2. Thicker Dark Green Capsule Progress Bar BELOW the Card and ABOVE the Counter Pill!
             if (snapshot.totalTarget != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                val fillFrac = animatedProgress.coerceIn(0.04f, 1f)
-                val goldTrackBg = if (c.isDark) Color(0xCC18202D) else Color(0xE8F3ECE0)
-                val goldGradient = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFFC88B1E),
-                        Color(0xFFF0BE49),
-                        Color(0xFFFFE596)
-                    )
+                val fillFrac = if (rawBarProgress <= 0.001f && animatedProgress <= 0.005f) {
+                    0f
+                } else {
+                    animatedProgress.coerceIn(0.035f, 1f)
+                }
+                val trackBg = if (c.isDark) Color(0xDD131C27) else Color(0xEFF2EEE4)
+                val trackBorder = if (c.isDark) Color(0xFF235C47) else Color(0x5517543E)
+                val darkGreenGradient = Brush.horizontalGradient(
+                    colors = if (c.isDark) {
+                        listOf(
+                            Color(0xFF104C38),
+                            Color(0xFF186A4E),
+                            Color(0xFF238463)
+                        )
+                    } else {
+                        listOf(
+                            Color(0xFF0C3D2D),
+                            Color(0xFF145841),
+                            Color(0xFF1D6F53)
+                        )
+                    }
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .height(9.dp)
                         .clip(CircleShape)
-                        .background(goldTrackBg)
+                        .background(trackBg)
                 ) {
-                    // Subtle golden outer border
                     Surface(
                         shape = CircleShape,
                         color = Color.Transparent,
-                        border = BorderStroke(1.dp, c.amberBorder),
+                        border = BorderStroke(1.dp, trackBorder),
                         modifier = Modifier.fillMaxSize()
                     ) {}
-                    // Animated 24k golden bar fill with subtle top pearl highlight
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fillFrac)
                             .height(9.dp)
                             .clip(CircleShape)
-                            .background(goldGradient)
+                            .background(darkGreenGradient)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.5.dp)
+                                .height(2.2.dp)
                                 .align(Alignment.TopCenter)
-                                .background(Color.White.copy(alpha = 0.42f))
+                                .background(Color.White.copy(alpha = 0.22f))
                         )
                     }
                 }
             }
 
-            // 3. Larger, Bold Counter Badge Directly BELOW the Golden Progress Bar (`15 / 33`)!
+            // 3. Larger, Bold Counter Badge Directly BELOW the Dark Green Progress Bar (`15 / 33`)!
             Spacer(modifier = Modifier.height(5.dp))
             val flash = hitBorderFlash.value
             Surface(

@@ -2,7 +2,6 @@ package com.tasbihrun.dhikr.ui.components
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -25,6 +24,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -51,23 +51,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tasbihrun.dhikr.domain.BeadMaterial
 import com.tasbihrun.dhikr.domain.BeadPosition
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-private class DepartingBeadAnim(
+/**
+ * Departing bead animated in the exact same unified [cordUnits] space as the active & subsequent beads:
+ * - u = 0.0f -> restBeadY
+ * - u = 1.0f -> cordTopY (top golden chevron)
+ * - u = 1.38f -> soft exit dissolve above the chevron
+ */
+private class DepartingCordBead(
     val id: Long,
-    val progress: Animatable<Float, *>
+    val cordU: Animatable<Float, *>
 )
 
 /**
- * Tactile Single-Bead Tasbih Cord with 1:1 Relative Runner Coupling:
- * - Moving the bead from its starting rest position (0.0) up toward the top chevron (1.0) moves the 3D runner
- *   proportionally toward the upcoming golden globe.
- * - When the bead reaches the final point at the top (1.0), the runner hits the golden globe!
- * - If the user moves the bead partway and releases/lowers it back down without completing,
- *   the bead returns to rest while the runner stops right where they are (never sliding backward).
+ * Ultra-Smooth Continuous Silk-Cord Tasbih Bead Control:
+ * - Uses one unified coordinate system (`1.0 cordUnit == dragTravelPx == 152.dp`) where the subsequent bead
+ *   is physically coupled on the same silk cord exactly `1.0 cordUnit` behind the active bead (`u_next = u_active - 1.0f`).
+ * - At the moment of completion/handoff, the departing bead continues from `u_handoff` and the subsequent bead
+ *   becomes the new active bead at `u_handoff - 1.0f` — guaranteeing 0.00px position continuity and preserved velocity
+ *   with zero 1-frame jumps, zero flicker, and zero touch lockout!
  */
 @Composable
 fun SingleBeadTasbihWidget(
@@ -88,27 +95,32 @@ fun SingleBeadTasbihWidget(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val activeBeadOffset = remember { Animatable(0f) }
-    val departingBeads = remember { mutableStateListOf<DepartingBeadAnim>() }
+    // Unified cord-unit coordinate of the active bead:
+    // -1.0f = subsequent bead entry point below restBeadY
+    //  0.0f = exact restBeadY
+    // +1.0f = exact cordTopY (top chevron)
+    var isFingerDragging by remember { mutableStateOf(false) }
+    var fingerCordU by remember { mutableFloatStateOf(0f) }
+    val settleAnimU = remember { Animatable(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    val departingBeads = remember { mutableStateListOf<DepartingCordBead>() }
     val topPassFlash = remember { Animatable(0f) }
 
     var nextDepartId by remember { mutableIntStateOf(1) }
-    var isAdvancingHandOff by remember { mutableIntStateOf(0) }
-    var completedDuringCurrentGesture by remember { mutableIntStateOf(0) }
-    var rawDragPx by remember { mutableFloatStateOf(0f) }
-    var lastDetentBucket by remember { mutableIntStateOf(0) }
+    var completedDuringCurrentGesture by remember { mutableStateOf(false) }
+    var dragStartAnchorU by remember { mutableFloatStateOf(0f) }
+    var rawDragDeltaPx by remember { mutableFloatStateOf(0f) }
     var bufferedSwipeUptimeMs by remember { mutableLongStateOf(0L) }
     var lastTapUptimeMs by remember { mutableLongStateOf(0L) }
 
-    val maxTravelPx = with(density) { 148.dp.toPx() }
-    val flickVelocityThreshold = with(density) { -380.dp.toPx() }
+    val dragTravelPx = with(density) { 152.dp.toPx() }
+    val flickVelocityThreshold = with(density) { -360.dp.toPx() }
     val sprintFlickPxPerSec = with(density) { 1650.dp.toPx() }
-    val gentleEaseOut = remember { CubicBezierEasing(0.18f, 0.85f, 0.30f, 1.0f) }
-    val gentleEaseIn = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "tasbihChevronPulse")
     val idleGlow by infiniteTransition.animateFloat(
-        initialValue = 0.60f,
+        initialValue = 0.62f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
@@ -117,55 +129,87 @@ fun SingleBeadTasbihWidget(
         label = "chevronGlow"
     )
 
-    fun launchBeadAdvance(startSlideFraction: Float, flickSpeedFactor: Float, startNewGestureAnchor: Boolean = false) {
-        if (isAdvancingHandOff != 0) return
-        isAdvancingHandOff = 1
-        val clampedSpeed = flickSpeedFactor.coerceIn(0.10f, 1.0f)
+    val liveActiveU = if (isFingerDragging) fingerCordU else settleAnimU.value
+
+    fun triggerChevronPulse() {
+        scope.launch {
+            topPassFlash.snapTo(1f)
+            topPassFlash.animateTo(0f, animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        }
+    }
+
+    /**
+     * Seamless C0 + C1 continuous handoff:
+     * 1. Current bead at [handoffU] becomes a [DepartingCordBead] at exact [handoffU] (0.00px jump!) and glides through 1.0 -> 1.38.
+     * 2. The coupled subsequent bead (which was already drawn at [handoffU - 1.0f]!) becomes the new active bead at
+     *    exact [handoffU - 1.0f] (0.00px jump!) and glides smoothly into rest (0.0f) via a critically-damped silk-cord spring!
+     */
+    fun handOffBeadAdvance(
+        handoffU: Float,
+        upwardVelocityPxPerSec: Float,
+        flickSpeedFactor: Float,
+        startNewGestureAnchor: Boolean
+    ) {
+        val clampedHandoffU = handoffU.coerceIn(-0.15f, 1.02f)
+        val clampedSpeed = flickSpeedFactor.coerceIn(0.14f, 1.0f)
+        val velCordUnitsPerSec = (upwardVelocityPxPerSec / dragTravelPx).coerceIn(1.4f, 9.5f)
+
+        isFingerDragging = false
+        settleJob?.cancel()
+
         if (startNewGestureAnchor) {
             onDragStart()
         }
         onBeadAdvanced(clampedSpeed)
 
-        // Smooth, unhurried tactile bead depart & next-bead rise matching natural human stride cadence!
-        val remainingFrac = (1.0f - startSlideFraction.coerceIn(0f, 1f)).coerceIn(0.08f, 1.0f)
-        val toGoalMs = (240 + (remainingFrac * (300 - clampedSpeed * 130)).toInt()).coerceIn(220, 520)
-        val arriveMs = (480 - (clampedSpeed * 160).toInt()).coerceIn(300, 500)
-
-        val dep = DepartingBeadAnim(
+        // 1. Departing bead continues seamlessly from exact clampedHandoffU -> 1.38f!
+        val dep = DepartingCordBead(
             id = (nextDepartId++).toLong(),
-            progress = Animatable(startSlideFraction.coerceIn(0.03f, 0.99f))
+            cordU = Animatable(clampedHandoffU)
         )
         departingBeads.add(dep)
+        var pulsedChevron = clampedHandoffU >= 0.98f
+        if (pulsedChevron) {
+            triggerChevronPulse()
+        }
 
         scope.launch {
-            // Phase 1: Reach the exact top chevron final point (0.86 of dep trajectory corresponds to cordTopY = 1.0 of drag!)
-            dep.progress.animateTo(
-                targetValue = 1.0f,
-                animationSpec = tween(durationMillis = toGoalMs, easing = gentleEaseOut)
+            val exitTargetU = 1.38f
+            val distRemaining = (exitTargetU - clampedHandoffU).coerceAtLeast(0.10f)
+            val departDurationMs = ((distRemaining / velCordUnitsPerSec.coerceAtLeast(2.6f)) * 950f)
+                .toInt()
+                .coerceIn(190, 460)
+            dep.cordU.animateTo(
+                targetValue = exitTargetU,
+                animationSpec = tween(durationMillis = departDurationMs, easing = FastOutSlowInEasing)
             ) {
-                onBeadCompletingProgress(value.coerceIn(0f, 1f))
+                val curU = value
+                onBeadCompletingProgress(curU.coerceIn(0f, 1f))
+                if (!pulsedChevron && curU >= 0.96f) {
+                    pulsedChevron = true
+                    triggerChevronPulse()
+                }
             }
             onBeadCompletingProgress(1.0f)
             departingBeads.remove(dep)
         }
 
-        scope.launch {
-            topPassFlash.snapTo(1f)
-            topPassFlash.animateTo(0f, animationSpec = tween(durationMillis = 440))
-        }
-
-        scope.launch {
-            val startFromBottom = (-1.12f + startSlideFraction * 0.40f).coerceIn(-1.12f, -0.48f)
-            activeBeadOffset.snapTo(startFromBottom)
-            activeBeadOffset.animateTo(
+        // 2. Subsequent bead seamlessly becomes the new active bead from its exact live position (clampedHandoffU - 1.0f) -> 0.0f!
+        val exactSubsequentStartU = (clampedHandoffU - 1.0f).coerceIn(-1.0f, -0.04f)
+        fingerCordU = exactSubsequentStartU
+        settleJob = scope.launch {
+            settleAnimU.snapTo(exactSubsequentStartU)
+            settleAnimU.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = arriveMs, easing = gentleEaseIn)
+                initialVelocity = velCordUnitsPerSec.coerceIn(1.2f, 4.2f),
+                animationSpec = spring(
+                    dampingRatio = 0.92f, // Critically damped silk cord: weighty, smooth, zero rubbery bounce!
+                    stiffness = 290f
+                )
             )
-            isAdvancingHandOff = 0
         }
     }
 
-    // Continuous 2D placement: horizontal bias (0.06..0.94) + comfortable elevated vertical offset (0..1)!
     val clampedX = beadHorizontalBias.coerceIn(0.06f, 0.94f)
     val clampedY = beadVerticalOffset.coerceIn(0f, 1f)
     val containerAlignment = BiasAlignment(
@@ -191,33 +235,53 @@ fun SingleBeadTasbihWidget(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
                 val extraLiftPx = extraBottomLiftDp.toPx()
-                val cordTopY = size.height - 256.dp.toPx() - extraLiftPx
-                val cordBottomY = size.height
                 val restBeadY = size.height - 96.dp.toPx() - extraLiftPx
-                val dragTravelPx = 148.dp.toPx()
+                val cordTopY = restBeadY - dragTravelPx
+                val cordBottomY = (restBeadY + dragTravelPx + 44.dp.toPx()).coerceAtMost(size.height)
                 val beadRadius = 26.dp.toPx()
-                val fadeExitEndY = cordTopY - 54.dp.toPx()
+
+                fun cordUToScreenY(u: Float): Float = restBeadY - u * dragTravelPx
+
+                fun cordUToAlpha(u: Float): Float = when {
+                    u > 1.0f -> {
+                        val t = (1f - ((u - 1.0f) / 0.38f)).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    }
+                    u <= -0.96f -> 0f
+                    u < -0.38f -> {
+                        val t = ((u + 0.96f) / 0.58f).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    }
+                    else -> 1f
+                }
+
+                fun cordUToScale(u: Float): Float = when {
+                    u > 1.0f -> (1f - 0.10f * ((u - 1.0f) / 0.38f).coerceIn(0f, 1f))
+                    u < 0f -> (1f - 0.08f * (-u).coerceIn(0f, 1f))
+                    else -> 1f
+                }
 
                 // Soft cord shadow
                 drawLine(
-                    color = Color(0x55060913),
+                    color = Color(0x44060913),
                     start = Offset(cx, cordTopY + 4.dp.toPx()),
-                    end = Offset(cx, cordBottomY),
-                    strokeWidth = 6.2.dp.toPx(),
+                    end = Offset(cx, (cordBottomY - 12.dp.toPx()).coerceAtLeast(cordTopY + 8.dp.toPx())),
+                    strokeWidth = 5.6.dp.toPx(),
                     cap = StrokeCap.Round
                 )
 
-                // Golden braided silk vertical cord
+                // Golden braided silk vertical cord (tapered fade at both top and bottom ends)
                 val cordWidth = 3.4.dp.toPx()
-                val cordFadeTop = (cordTopY - 110.dp.toPx()).coerceAtLeast(0f)
+                val cordFadeTop = (cordTopY - 104.dp.toPx()).coerceAtLeast(0f)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.00f to Color.Transparent,
-                            0.28f to Color(0x88F3CF82),
-                            0.42f to Color(0xFFF3CF82),
-                            0.88f to Color(0xFFD6AA52),
-                            1.00f to Color(0xFF9E752B)
+                            0.24f to Color(0x88F3CF82),
+                            0.40f to Color(0xFFF3CF82),
+                            0.82f to Color(0xFFD6AA52),
+                            0.94f to Color(0x889E752B),
+                            1.00f to Color.Transparent
                         ),
                         startY = cordFadeTop,
                         endY = cordBottomY
@@ -237,7 +301,7 @@ fun SingleBeadTasbihWidget(
                     val expand = 1f - flash
                     drawCircle(
                         color = Color(0xFFFFECB3).copy(alpha = 0.72f * flash),
-                        radius = (12f + expand * 30f).dp.toPx(),
+                        radius = (12f + expand * 28f).dp.toPx(),
                         center = Offset(cx, chevronY + 2.dp.toPx()),
                         style = Stroke(width = (2.0f * flash).dp.toPx())
                     )
@@ -258,58 +322,54 @@ fun SingleBeadTasbihWidget(
                     )
                 )
 
+                // 1. Departing beads gliding smoothly past the top chevron
                 for (dep in departingBeads) {
-                    val p = dep.progress.value.coerceIn(0f, 1f)
-                    val depY = restBeadY + (fadeExitEndY - restBeadY) * p
-                    val depAlpha = when {
-                        depY >= cordTopY + 6.dp.toPx() -> 1f
-                        else -> ((depY - fadeExitEndY) / (cordTopY + 6.dp.toPx() - fadeExitEndY)).coerceIn(0f, 1f)
+                    val u = dep.cordU.value
+                    val alpha = cordUToAlpha(u)
+                    if (alpha > 0.01f) {
+                        val cy = cordUToScreenY(u)
+                        if (cy <= cordBottomY + beadRadius * 1.5f) {
+                            drawTactile3DBead(
+                                cx = cx,
+                                cy = cy,
+                                radius = beadRadius * cordUToScale(u),
+                                material = beadMaterial,
+                                alpha = alpha,
+                                cooldownRemaining = 0f
+                            )
+                        }
                     }
-                    if (depAlpha > 0.01f) {
+                }
+
+                // 2. Coupled subsequent bead on the exact same silk cord (u_subsequent = liveActiveU - 1.0f)!
+                val subsequentU = liveActiveU - 1.0f
+                val subsequentAlpha = cordUToAlpha(subsequentU)
+                if (subsequentAlpha > 0.015f) {
+                    val subCy = cordUToScreenY(subsequentU)
+                    if (subCy <= cordBottomY + beadRadius * 1.4f) {
                         drawTactile3DBead(
                             cx = cx,
-                            cy = depY,
-                            radius = beadRadius * (1f - 0.08f * p),
+                            cy = subCy,
+                            radius = beadRadius * cordUToScale(subsequentU),
                             material = beadMaterial,
-                            alpha = depAlpha,
+                            alpha = subsequentAlpha,
                             cooldownRemaining = 0f
                         )
                     }
                 }
 
-                val slide = activeBeadOffset.value
-                if (isAdvancingHandOff == 0 && slide > 0.10f) {
-                    val peekProgress = ((slide - 0.10f) / 0.85f).coerceIn(0f, 1f)
-                    val nextY = (cordBottomY + beadRadius * 1.15f) - peekProgress * (cordBottomY - restBeadY + beadRadius * 0.45f)
+                // 3. Primary active bead under the player's thumb
+                val activeAlpha = cordUToAlpha(liveActiveU)
+                if (activeAlpha > 0.01f) {
                     drawTactile3DBead(
                         cx = cx,
-                        cy = nextY,
-                        radius = beadRadius * (0.90f + 0.10f * peekProgress),
+                        cy = cordUToScreenY(liveActiveU),
+                        radius = beadRadius * cordUToScale(liveActiveU),
                         material = beadMaterial,
-                        alpha = (0.45f + 0.55f * peekProgress).coerceIn(0f, 1f),
-                        cooldownRemaining = 0f
+                        alpha = activeAlpha,
+                        cooldownRemaining = if (liveActiveU >= -0.08f) cooldownFractionRemaining().coerceIn(0f, 1f) else 0f
                     )
                 }
-
-                val activeY = if (slide >= 0f) {
-                    restBeadY - slide * dragTravelPx
-                } else {
-                    val riseT = (1f + slide / 1.18f).coerceIn(0f, 1f)
-                    (cordBottomY + beadRadius * 1.4f) + (restBeadY - (cordBottomY + beadRadius * 1.4f)) * riseT
-                }
-                val activeAlpha = if (slide < 0f) {
-                    (1f + slide / 1.18f).coerceIn(0.20f, 1f)
-                } else {
-                    1f
-                }
-                drawTactile3DBead(
-                    cx = cx,
-                    cy = activeY,
-                    radius = beadRadius,
-                    material = beadMaterial,
-                    alpha = activeAlpha,
-                    cooldownRemaining = if (slide >= -0.05f) cooldownFractionRemaining().coerceIn(0f, 1f) else 0f
-                )
             }
 
             Box(
@@ -329,143 +389,151 @@ fun SingleBeadTasbihWidget(
                                     val dtTap = (nowTap - lastTapUptimeMs).coerceAtLeast(1L)
                                     lastTapUptimeMs = nowTap
                                     val tapSpeedFactor = when {
-                                        dtTap < 360L -> 0.92f
-                                        dtTap < 650L -> 0.72f
+                                        dtTap < 360L -> 0.90f
+                                        dtTap < 650L -> 0.68f
                                         else -> 0.48f
                                     }
-                                    if (isAdvancingHandOff == 0 && canAdvanceNow()) {
-                                        launchBeadAdvance(
-                                            startSlideFraction = 0.04f,
+                                    val currentU = if (isFingerDragging) fingerCordU else settleAnimU.value
+                                    if (canAdvanceNow()) {
+                                        handOffBeadAdvance(
+                                            handoffU = currentU.coerceAtLeast(-0.08f),
+                                            upwardVelocityPxPerSec = dragTravelPx * (3.2f + tapSpeedFactor * 2.2f),
                                             flickSpeedFactor = tapSpeedFactor,
                                             startNewGestureAnchor = true
                                         )
-                                    } else if (isAdvancingHandOff == 0) {
-                                        scope.launch {
-                                            activeBeadOffset.animateTo(0.12f, tween(80))
-                                            activeBeadOffset.animateTo(0f, spring(dampingRatio = 0.65f))
+                                    } else {
+                                        settleJob?.cancel()
+                                        settleJob = scope.launch {
+                                            settleAnimU.animateTo(0.10f, tween(75))
+                                            settleAnimU.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 320f))
                                         }
                                     }
                                 }
                             )
                         }
                     }
-                    .pointerInput(maxTravelPx) {
+                    .pointerInput(dragTravelPx) {
                         detectVerticalDragGestures(
                             onDragStart = {
-                                rawDragPx = 0f
-                                lastDetentBucket = 0
-                                completedDuringCurrentGesture = 0
+                                completedDuringCurrentGesture = false
+                                rawDragDeltaPx = 0f
                                 velocityTracker.resetTracking()
-                                if (isAdvancingHandOff == 0) {
-                                    onDragStart()
-                                }
+                                settleJob?.cancel()
+                                // Grab the bead cleanly from its exact current live coordinate (even mid-settle!)
+                                val currentU = if (isFingerDragging) fingerCordU else settleAnimU.value
+                                dragStartAnchorU = currentU.coerceIn(-0.35f, 0.45f)
+                                fingerCordU = dragStartAnchorU
+                                isFingerDragging = true
+                                onDragStart()
                             },
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
-                                if (isAdvancingHandOff != 0 || completedDuringCurrentGesture != 0) return@detectVerticalDragGestures
+                                if (completedDuringCurrentGesture) return@detectVerticalDragGestures
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
-                                rawDragPx = (rawDragPx - dragAmount).coerceIn(-maxTravelPx * 0.08f, maxTravelPx * 1.06f)
-                                val rawFraction = (rawDragPx / maxTravelPx).coerceIn(-0.06f, 1.02f)
-                                val linearFraction = if (rawFraction >= 0f) {
-                                    rawFraction.coerceIn(0f, 1.0f)
+                                rawDragDeltaPx += -dragAmount
+                                val nextU = dragStartAnchorU + (rawDragDeltaPx / dragTravelPx)
+                                val clampedU = if (nextU >= 0f) {
+                                    nextU.coerceAtMost(1.0f)
                                 } else {
-                                    rawFraction * 0.30f
+                                    // Soft downward resistance below rest position
+                                    (nextU * 0.32f).coerceAtLeast(-0.35f)
                                 }
+
+                                // Direct synchronous float assignment = zero coroutine jitter at 120Hz!
+                                fingerCordU = clampedU
 
                                 val instantVy = (-dragAmount * 60f / sprintFlickPxPerSec).coerceIn(0f, 1f)
-                                val bucket = (linearFraction * 4f).toInt().coerceIn(0, 4)
-                                if (bucket > lastDetentBucket) {
-                                    lastDetentBucket = bucket
-                                }
-                                // Continuous 1:1 update every drag frame so the runner moves proportionally with the bead!
-                                onDragMotion(linearFraction.coerceAtLeast(0f), instantVy)
+                                onDragMotion(clampedU.coerceIn(0f, 1f), instantVy)
 
-                                // Seamlessly launch into the jump the moment a steady slide reaches 78% up the cord
-                                // (matching the exact point where the grounded runner reaches the takeoff mark — zero dead-stop!)
-                                if (linearFraction >= 0.78f && canAdvanceNow()) {
-                                    completedDuringCurrentGesture = 1
-                                    val vy = velocityTracker.calculateVelocity().y
-                                    val speedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.35f, 1.0f)
-                                    launchBeadAdvance(
-                                        startSlideFraction = linearFraction.coerceIn(0.76f, 0.94f),
+                                // Seamless automatic handoff right as a steady slide reaches 80% up the cord!
+                                if (clampedU >= 0.80f && canAdvanceNow()) {
+                                    completedDuringCurrentGesture = true
+                                    val vyPxPerSec = abs(minOf(0f, velocityTracker.calculateVelocity().y))
+                                    val speedFactor = (vyPxPerSec / sprintFlickPxPerSec).coerceIn(0.34f, 1.0f)
+                                    handOffBeadAdvance(
+                                        handoffU = clampedU,
+                                        upwardVelocityPxPerSec = maxOf(vyPxPerSec, dragTravelPx * 3.2f),
                                         flickSpeedFactor = speedFactor,
                                         startNewGestureAnchor = false
                                     )
-                                } else {
-                                    scope.launch {
-                                        activeBeadOffset.snapTo(linearFraction)
-                                    }
                                 }
                             },
                             onDragEnd = {
-                                if (completedDuringCurrentGesture != 0 || isAdvancingHandOff != 0) {
-                                    completedDuringCurrentGesture = 0
+                                if (completedDuringCurrentGesture) {
+                                    completedDuringCurrentGesture = false
                                     return@detectVerticalDragGestures
                                 }
-                                val vy = velocityTracker.calculateVelocity().y
-                                val currentSlide = activeBeadOffset.value
-                                // Responsive, natural completion: either slid halfway up (>= 0.48) OR flicked upward!
-                                // If moved partway (< 0.48) and lowered/released back down, the runner gently brakes to a grounded stop!
-                                val isUpwardFlick = currentSlide >= 0.12f && vy < flickVelocityThreshold
-                                val reachedUpperHalf = currentSlide >= 0.48f
+                                val rawVy = velocityTracker.calculateVelocity().y
+                                val upVelPxPerSec = abs(minOf(0f, rawVy))
+                                val currentU = fingerCordU
+                                isFingerDragging = false
+
+                                val isUpwardFlick = currentU >= 0.10f && rawVy < flickVelocityThreshold
+                                val reachedUpperHalf = currentU >= 0.46f
                                 val crossedThreshold = reachedUpperHalf || isUpwardFlick
-                                val flickSpeedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.24f, 1.0f)
+                                val flickSpeedFactor = (upVelPxPerSec / sprintFlickPxPerSec).coerceIn(0.24f, 1.0f)
 
                                 if (crossedThreshold && canAdvanceNow()) {
                                     bufferedSwipeUptimeMs = 0L
-                                    launchBeadAdvance(
-                                        startSlideFraction = currentSlide.coerceIn(0.08f, 0.96f),
+                                    handOffBeadAdvance(
+                                        handoffU = currentU,
+                                        upwardVelocityPxPerSec = maxOf(upVelPxPerSec, dragTravelPx * 3.0f),
                                         flickSpeedFactor = flickSpeedFactor,
                                         startNewGestureAnchor = false
                                     )
                                 } else if (crossedThreshold) {
+                                    // Swipe arrived slightly before cooldown finished: settle smoothly & fire as soon as ready!
                                     val bufferStart = SystemClock.uptimeMillis()
                                     bufferedSwipeUptimeMs = bufferStart
                                     onDragReleasedIncomplete()
-                                    scope.launch {
-                                        activeBeadOffset.animateTo(
+                                    settleJob?.cancel()
+                                    settleJob = scope.launch {
+                                        settleAnimU.snapTo(currentU)
+                                        settleAnimU.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)
+                                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 300f)
                                         )
                                     }
                                     scope.launch {
                                         var waited = 0L
                                         while (waited < 320L && bufferedSwipeUptimeMs == bufferStart) {
-                                            if (isAdvancingHandOff == 0 && canAdvanceNow()) {
+                                            if (!isFingerDragging && canAdvanceNow()) {
                                                 bufferedSwipeUptimeMs = 0L
-                                                launchBeadAdvance(
-                                                    startSlideFraction = 0.08f,
+                                                handOffBeadAdvance(
+                                                    handoffU = settleAnimU.value.coerceAtLeast(0f),
+                                                    upwardVelocityPxPerSec = dragTravelPx * 3.4f,
                                                     flickSpeedFactor = flickSpeedFactor,
                                                     startNewGestureAnchor = true
                                                 )
                                                 break
                                             }
-                                            delay(20L)
-                                            waited += 20L
+                                            delay(16L)
+                                            waited += 16L
                                         }
                                     }
                                 } else {
-                                    // Incomplete drag! Bead returns smoothly down to rest while runner stops right where they are!
+                                    // Incomplete drag: glide smoothly back to rest from exact currentU (zero jump!)
                                     onDragReleasedIncomplete()
-                                    scope.launch {
-                                        activeBeadOffset.animateTo(
+                                    settleJob?.cancel()
+                                    settleJob = scope.launch {
+                                        settleAnimU.snapTo(currentU)
+                                        settleAnimU.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.76f,
-                                                stiffness = Spring.StiffnessMedium
-                                            )
+                                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f)
                                         )
                                     }
                                 }
                             },
                             onDragCancel = {
-                                completedDuringCurrentGesture = 0
-                                if (isAdvancingHandOff == 0) {
-                                    onDragReleasedIncomplete()
-                                    scope.launch {
-                                        activeBeadOffset.animateTo(0f, spring(dampingRatio = 0.76f))
-                                    }
+                                completedDuringCurrentGesture = false
+                                val currentU = fingerCordU
+                                isFingerDragging = false
+                                onDragReleasedIncomplete()
+                                settleJob?.cancel()
+                                settleJob = scope.launch {
+                                    settleAnimU.snapTo(currentU)
+                                    settleAnimU.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 280f))
                                 }
                             }
                         )
@@ -514,26 +582,27 @@ private fun DrawScope.drawTactile3DBead(
         )
     }
 
-    val capWidth = radius * 0.56f
-    val capHeight = radius * 0.24f
+    val capWidth = radius * 0.54f
+    val capHeight = radius * 0.16f
+    val capAlpha = (alpha * alpha).coerceIn(0f, 1f)
     val capBrush = Brush.horizontalGradient(
         colors = listOf(
-            capMetal.copy(alpha = 0.75f * alpha),
-            Color(0xFFFFF0BE).copy(alpha = alpha),
-            capMetal.copy(alpha = 0.85f * alpha)
+            capMetal.copy(alpha = 0.75f * capAlpha),
+            Color(0xFFFFF0BE).copy(alpha = capAlpha),
+            capMetal.copy(alpha = 0.85f * capAlpha)
         ),
         startX = cx - capWidth * 0.5f,
         endX = cx + capWidth * 0.5f
     )
     drawRoundRect(
         brush = capBrush,
-        topLeft = Offset(cx - capWidth * 0.5f, cy - radius - capHeight * 0.55f),
+        topLeft = Offset(cx - capWidth * 0.5f, cy - radius - capHeight * 0.72f),
         size = Size(capWidth, capHeight),
         cornerRadius = CornerRadius(capHeight * 0.5f, capHeight * 0.5f)
     )
     drawRoundRect(
         brush = capBrush,
-        topLeft = Offset(cx - capWidth * 0.5f, cy + radius - capHeight * 0.45f),
+        topLeft = Offset(cx - capWidth * 0.5f, cy + radius - capHeight * 0.28f),
         size = Size(capWidth, capHeight),
         cornerRadius = CornerRadius(capHeight * 0.5f, capHeight * 0.5f)
     )
