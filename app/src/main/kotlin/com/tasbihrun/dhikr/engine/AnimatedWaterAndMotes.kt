@@ -14,17 +14,22 @@ import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Physically-Based Filament LIT Mirror Water Shader + Atmospheric Light Motes +
- * 3D Golden Medallion Collect Spark Burst + Cape Noor-Flow Embers + Soaring Horizon Doves.
+ * Premium Physically-Based Flowing & Rippling Water Engine + Restrained Impact Micro-Sparks.
  *
- * Replaces artificial unlit water stripes with genuine PBR lighting, tangent-space animated
- * ripple normals, real-time colonnade shadow reception, glossy IBL sky/lantern reflections,
- * and dynamic kinetic particles that make every dhikr swipe feel alive.
+ * - ZERO random floating ambient particles, zero blurry floor dots, zero random clutter!
+ * - Flanking water pools (Zones 1 & 4) and 4-way Chahar-Bagh Oasis channels feature:
+ *   1. Visible downstream directional water flow & multi-octave normal-mapped surface ripples
+ *   2. Periodic expanding concentric water-droplet ripple rings
+ *   3. Animated underwater stone-bed light caustics & crisp stone-curb meniscus shimmer
+ *   4. Glossy real-time sky, column & lantern specular crest reflections
+ * - Tight, purposeful 8-spark golden burst strictly at the exact instant a 3D golden globe is hit.
  */
 class AnimatedWaterAndMotes(
     private val engine: Engine,
@@ -32,78 +37,57 @@ class AnimatedWaterAndMotes(
 ) {
     private val waterMaterial: Material
     private val waterMatInstance: MaterialInstance
-    private val moteMaterial: Material
-    private val moteMatInstance: MaterialInstance
+    private val sparkMaterial: Material
     private val burstMatInstance: MaterialInstance
-    private val trailMatInstance: MaterialInstance
+    private val lanternHaloMatInstance: MaterialInstance
     private val doveMaterial: Material
     private val doveMatInstance: MaterialInstance
 
+    // Flanking endless-runner water channels (left & right)
     private val waterVb: VertexBuffer
     private val waterIb: IndexBuffer
     private val leftPoolEntity: Int = EntityManager.get().create()
     private val rightPoolEntity: Int = EntityManager.get().create()
     private var poolsVisible = false
 
-    private val moteVb: VertexBuffer
-    private val moteIb: IndexBuffer
-    private val moteCount = 10
-    private val moteEntities = IntArray(moteCount) { EntityManager.get().create() }
-    private val moteSeeds = FloatArray(moteCount) { i -> (i * 1.6180339f) % 1.0f }
-    private var motesVisible = false
+    // Exact 4-quadrant Chahar-Bagh Sanctuary flowing water channels (zero overhang!)
+    private val sanctuaryWaterVb: VertexBuffer
+    private val sanctuaryWaterIb: IndexBuffer
+    private val sanctuaryWaterEntity: Int = EntityManager.get().create()
+    private var sanctuaryWaterVisible = false
 
-    // 18 crisp golden Fibonacci-spiral starburst petals exploding when leaping through a circular medallion!
-    private val burstCount = 18
+    // Restrained, purposeful 8-spark golden impact burst ONLY when a 3D golden globe is hit!
+    private val sparkVb: VertexBuffer
+    private val sparkIb: IndexBuffer
+    private val burstCount = 8
     private val burstEntities = IntArray(burstCount) { EntityManager.get().create() }
     private var burstVisible = false
     private var burstAgeSec = 99f
-    private val burstLifeSec = 0.68f
+    private val burstLifeSec = 0.44f
     private var burstOriginX = 0f
-    private var burstOriginY = 1.9f
+    private var burstOriginY = 1.3f
     private var burstOriginZ = 0f
 
-    // 5 subtle golden Noor-Flow wisps that appear ONLY briefly right after a leap!
-    private val trailCount = 5
-    private val trailEntities = IntArray(trailCount) { EntityManager.get().create() }
-    private var trailVisible = false
-
-    // 6 peaceful soaring dawn doves gliding high across the horizon sky (Zones 2–4)!
-    private val doveVb: VertexBuffer
-    private val doveIb: IndexBuffer
-    private val doveCount = 6
-    private val doveEntities = IntArray(doveCount) { EntityManager.get().create() }
-    private var dovesVisible = false
-
-    // 10 Soft Warm Amber Lantern Glow Halos (fixes flat lanterns -> matches concept art!)
-    private val lanternHaloMatInstance: MaterialInstance
+    // Tight warm candle glow centered strictly inside hanging brass lanterns
     private val lanternHaloCount = 10
     private val lanternHaloEntities = IntArray(lanternHaloCount) { EntityManager.get().create() }
     private var lanternHalosVisible = false
 
-    // 6 Collectible Glowing Golden Noor Lane Orbs (Subway Surfers / Temple Run weaving reward!)
-    private val noorOrbMatInstance: MaterialInstance
-    private val noorOrbCount = 6
-    private val noorOrbEntities = IntArray(noorOrbCount) { EntityManager.get().create() }
-    private val noorOrbX = FloatArray(noorOrbCount)
-    private val noorOrbZ = FloatArray(noorOrbCount)
-    private val noorOrbCollected = BooleanArray(noorOrbCount)
-    private var noorOrbsVisible = false
-    private var nextOrbSeq = 0
-
-    // 4 subtle golden Noor floor trail beads leading the eye toward the upcoming medallion lane!
-    private val guideMatInstance: MaterialInstance
-    private val guideCount = 4
-    private val guideEntities = IntArray(guideCount) { EntityManager.get().create() }
-    private var guidesVisible = false
+    // Subtle soaring horizon birds high in the dawn sky (Zones 2-4)
+    private val doveVb: VertexBuffer
+    private val doveIb: IndexBuffer
+    private val doveCount = 5
+    private val doveEntities = IntArray(doveCount) { EntityManager.get().create() }
+    private var dovesVisible = false
 
     private val tmpMat = FloatArray(16)
 
     init {
         MaterialBuilder.init()
 
-        // 1. Physically-Based LIT Reflecting Water Material (real-time shadows + glossy IBL + animated ripple normals!)
+        // 1. AAA Flowing & Rippling PBR Water Shader (directional current + concentric ring ripples + underwater caustics + curb meniscus!)
         val waterPkg = MaterialBuilder()
-            .name("PbrMirrorWater")
+            .name("PbrFlowingOasisWater")
             .platform(MaterialBuilder.Platform.MOBILE)
             .shading(MaterialBuilder.Shading.LIT)
             .blending(MaterialBuilder.BlendingMode.OPAQUE)
@@ -115,46 +99,75 @@ class AnimatedWaterAndMotes(
             .uniformParameter(MaterialBuilder.UniformType.FLOAT, "uScrollZ")
             .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "uDeepColor")
             .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "uShallowTint")
-            .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "uLanternTint")
-            .uniformParameter(MaterialBuilder.UniformType.FLOAT, "uLanternStrength")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "uCausticTint")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "uHighlightTint")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT, "uHighlightStrength")
             .material(
                 """
                 void material(inout MaterialInputs material) {
                     vec2 uv = getUV0();
-                    // World-locked coordinates (Z runs +8 to -84, so subtracting uScrollZ locks ripples to the marble basin!)
                     float wx = uv.x * 2.3;
                     float wz = uv.y * 92.0 - materialParams.uScrollZ;
                     float t = materialParams.uTime;
 
-                    // Organic 3-octave water wave slopes for crisp tangent-space normal perturbation
-                    float d1x = cos(wx * 4.8 + wz * 1.9 + t * 1.65) * 0.042;
-                    float d1y = cos(wx * 4.8 + wz * 1.9 + t * 1.65) * 0.018;
-                    float d2x = -sin(wx * 7.2 - wz * 3.1 + t * 1.25) * 0.032;
-                    float d2y = sin(wx * 7.2 - wz * 3.1 + t * 1.25) * 0.024;
-                    float d3x = cos((wx * 1.4 - wz * 0.9) * 5.6 - t * 2.1) * 0.020;
-                    float d3y = -cos((wx * 1.4 - wz * 0.9) * 5.6 - t * 2.1) * 0.016;
+                    // Domain-warped organic multi-directional water current (zero parallel zebra stripes!)
+                    float flow1 = wz + t * 2.15;
+                    float flow2 = wz + t * 1.35;
+                    float warpX = wx + 0.22 * sin(flow1 * 0.85) + 0.14 * cos(flow2 * 1.45);
+                    float warpZ = flow1 + 0.35 * sin(wx * 2.4 - t * 1.1);
 
-                    material.normal = normalize(vec3(d1x + d2x + d3x, d1y + d2y + d3y, 1.0));
+                    // 3 intersecting 2D wavelet octaves flowing downstream
+                    float h1 = sin(warpX * 4.2 + sin(warpZ * 1.5)) * cos(warpZ * 1.9 - wx * 1.3);
+                    float h2 = sin(warpX * 7.8 - flow2 * 2.7) * sin(wx * 5.3 + flow1 * 2.3);
+                    float h3 = cos((warpX + warpZ * 0.35) * 11.5 - t * 3.2);
+
+                    float slopeX = (h1 * 0.052 + h2 * 0.034 + h3 * 0.018);
+                    float slopeY = (cos(warpZ * 2.1 + wx * 3.1) * 0.046 + h2 * 0.030 - h3 * 0.016);
+
+                    // Periodic expanding concentric water-drop ripple rings drifting downstream!
+                    float cellA = floor((wz + t * 0.55) / 5.5);
+                    vec2 centerA = vec2(1.15 + 0.42 * sin(cellA * 4.13), cellA * 5.5 + 2.75 - t * 0.55);
+                    float distA = length(vec2(wx, wz) - centerA);
+                    float phaseA = fract(t * 0.38 + fract(cellA * 0.618));
+                    float radA = phaseA * 2.05;
+                    float envA = (1.0 - phaseA) * exp(-abs(distA - radA) * 8.2);
+                    float ringA = sin((distA - radA) * 26.0) * envA;
+                    vec2 dirA = normalize(vec2(wx, wz) - centerA + vec2(0.0001));
+
+                    vec2 totalSlope = vec2(slopeX, slopeY) + dirA * (ringA * 0.080);
+                    material.normal = normalize(vec3(totalSlope.x, totalSlope.y, 1.0));
                     prepareMaterial(material);
 
-                    // Subtle curb-edge depth shading (darker deep center, gentle shallow highlight near limestone curb)
+                    // Smooth depth transition from carved limestone curbs into deep sapphire/turquoise basin
                     float edgeDist = min(uv.x, 1.0 - uv.x);
-                    float edgeAO = smoothstep(0.0, 0.14, edgeDist);
-                    float waveHeight = (d1x + d2y + d3x) * 4.0;
-                    vec3 waterAlbedo = mix(materialParams.uDeepColor * 0.65, mix(materialParams.uDeepColor, materialParams.uShallowTint, clamp(0.28 + waveHeight * 0.35, 0.0, 1.0)), edgeAO);
+                    float shallowMask = 1.0 - smoothstep(0.0, 0.30, edgeDist);
 
-                    material.baseColor = vec4(waterAlbedo, 1.0);
-                    material.metallic = 0.06;
-                    material.roughness = clamp(0.075 + abs(waveHeight) * 0.04, 0.05, 0.16);
-                    material.reflectance = 0.92;
+                    // Organic cellular-interference underwater caustics (soft mottled light webs)
+                    float ca = sin(warpX * 6.4 + flow1 * 1.9) + cos(wx * 5.7 - flow2 * 2.2);
+                    float cb = sin((warpX * 4.8 - warpZ * 1.6) + t * 1.7) * cos(warpX * 7.1 + warpZ * 1.3);
+                    float caustic = pow(clamp(0.32 + 0.34 * ca * cb, 0.0, 1.0), 2.8);
 
-                    // Organic, silky ripple-broken golden lantern reflection streaks (irrational frequencies -> zero grid pattern!)
-                    float outerBias = smoothstep(0.28, 0.94, uv.x);
-                    float lanternSpot = pow(0.5 + 0.5 * cos(wz * 1.0472), 3.0);
-                    float warp = sin(wz * 1.73 + wx * 3.17 + t * 1.9) + 0.6 * cos(wz * 2.91 - wx * 4.43 - t * 1.4);
-                    float silkyGlint = smoothstep(0.35, 1.35, warp) * (0.45 + 0.55 * sin(wx * 2.3 + wz * 0.85 + t * 2.2));
-                    float glint = outerBias * lanternSpot * (0.10 + 0.42 * max(0.0, silkyGlint)) * materialParams.uLanternStrength;
-                    material.emissive = vec4(materialParams.uLanternTint * glint, 0.0);
+                    vec3 baseWater = mix(
+                        materialParams.uDeepColor,
+                        materialParams.uShallowTint,
+                        clamp(0.22 + shallowMask * 0.55 + (h1 * 0.5 + 0.5) * 0.16, 0.0, 1.0)
+                    );
+                    baseWater += materialParams.uCausticTint * (caustic * (0.22 + 0.18 * shallowMask));
+
+                    // Silky rippling water meniscus right along the stone curb + delicate ring crest glint
+                    float curbRipple = 0.55 + 0.45 * sin(flow1 * 3.4 + sin(wx * 5.0) * 1.5);
+                    float curbMeniscus = (1.0 - smoothstep(0.0, 0.042, edgeDist)) * curbRipple;
+                    baseWater += materialParams.uHighlightTint * (curbMeniscus * 0.24 + max(0.0, ringA) * 0.22);
+
+                    material.baseColor = vec4(baseWater, 1.0);
+                    material.metallic = 0.04;
+                    material.roughness = 0.052;
+                    material.reflectance = 0.96;
+
+                    // Subtle organic pinpoint sparkles ONLY on 2D wavelet intersections & circular ripple rings!
+                    float peakGlint = pow(clamp(h1 * h2 + 0.28, 0.0, 1.0), 6.0);
+                    float shimmer = (peakGlint * 0.42 + max(0.0, ringA) * 0.42 + curbMeniscus * 0.14) * materialParams.uHighlightStrength;
+                    material.emissive = vec4(materialParams.uHighlightTint * shimmer, 0.0);
                 }
                 """.trimIndent()
             )
@@ -165,9 +178,9 @@ class AnimatedWaterAndMotes(
             .build(engine)
         waterMatInstance = waterMaterial.createInstance()
 
-        // 2. Soft Glowing Golden Light Mote / Spark / Cape Trail Shader (additive radial star glow!)
-        val motePkg = MaterialBuilder()
-            .name("GoldenLightMote")
+        // 2. Clean Radial Spark / Tight Lantern Candle Core Shader
+        val sparkPkg = MaterialBuilder()
+            .name("CleanGoldenSpark")
             .platform(MaterialBuilder.Platform.MOBILE)
             .shading(MaterialBuilder.Shading.UNLIT)
             .blending(MaterialBuilder.BlendingMode.ADD)
@@ -182,7 +195,7 @@ class AnimatedWaterAndMotes(
                     prepareMaterial(material);
                     vec2 d = getUV0() - vec2(0.5, 0.5);
                     float r = length(d) * 2.0;
-                    float glow = pow(clamp(1.0 - r, 0.0, 1.0), 2.5);
+                    float glow = pow(clamp(1.0 - r, 0.0, 1.0), 3.0);
                     vec3 col = materialParams.uColor * glow * materialParams.uIntensity;
                     material.baseColor = vec4(col, glow);
                 }
@@ -190,32 +203,16 @@ class AnimatedWaterAndMotes(
             )
             .build()
 
-        moteMaterial = Material.Builder()
-            .payload(motePkg.buffer, motePkg.buffer.remaining())
+        sparkMaterial = Material.Builder()
+            .payload(sparkPkg.buffer, sparkPkg.buffer.remaining())
             .build(engine)
-        moteMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 0.85f)
-            setParameter("uColor", 1.0f, 0.88f, 0.52f)
+        burstMatInstance = sparkMaterial.createInstance().apply {
+            setParameter("uIntensity", 1.55f)
+            setParameter("uColor", 1.0f, 0.88f, 0.42f)
         }
-        burstMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 1.65f)
-            setParameter("uColor", 1.0f, 0.90f, 0.45f)
-        }
-        trailMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 0.80f)
-            setParameter("uColor", 1.0f, 0.84f, 0.42f)
-        }
-        lanternHaloMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 0.92f)
-            setParameter("uColor", 1.0f, 0.62f, 0.16f)
-        }
-        noorOrbMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 1.45f)
-            setParameter("uColor", 1.0f, 0.90f, 0.46f)
-        }
-        guideMatInstance = moteMaterial.createInstance().apply {
-            setParameter("uIntensity", 0.52f)
-            setParameter("uColor", 1.0f, 0.82f, 0.42f)
+        lanternHaloMatInstance = sparkMaterial.createInstance().apply {
+            setParameter("uIntensity", 0.72f)
+            setParameter("uColor", 1.0f, 0.64f, 0.18f)
         }
 
         // 3. Peaceful Dawn Dove Silhouette Shader
@@ -243,12 +240,12 @@ class AnimatedWaterAndMotes(
             setParameter("uColor", 0.96f, 0.90f, 0.82f)
         }
 
-        // Water strip mesh: horizontal plane (+Y normal -> tangent frame quaternion for +Y normal!)
-        // In Filament, TANGENTS expects FLOAT4 quaternion (x, y, z, w) rotating +Z normal to target normal (+Y = -90 deg around X -> (-0.7071, 0, 0, 0.7071))
+        // Tangent frame quaternion rotating +Z normal to +Y horizontal water surface
         val qx = -0.70710677f
         val qw = 0.70710677f
+
+        // Endless runner flanking water strip mesh
         val wVerts = floatArrayOf(
-            // x, y, z,       u, v,     qx, qy, qz, qw
             0f, 0f,   8f,    0f, 0f,    qx, 0f, 0f, qw,
             1f, 0f,   8f,    1f, 0f,    qx, 0f, 0f, qw,
             1f, 0f, -84f,    1f, 1f,    qx, 0f, 0f, qw,
@@ -276,7 +273,6 @@ class AnimatedWaterAndMotes(
             .build(engine)
         waterIb.setBuffer(engine, iBuf)
 
-        // Build left & right flanking PBR pool renderables with REAL SHADOW RECEPTION!
         for (entity in intArrayOf(leftPoolEntity, rightPoolEntity)) {
             engine.transformManager.create(entity)
             RenderableManager.Builder(1)
@@ -290,7 +286,69 @@ class AnimatedWaterAndMotes(
                 .build(engine, entity)
         }
 
-        // Mote / Spark / Trail quad
+        // Exact 4-quadrant Chahar-Bagh Sanctuary flowing water mesh (16 vertices, 24 indices — fits millimeter-exact inside curbs!)
+        // Blender Y maps to glTF -Z: North channel z in [-11.5, -2.7], South z in [2.7, 11.5], East x in [2.7, 11.5], West x in [-11.5, -2.7]
+        val sVerts = floatArrayOf(
+            // North channel (uv.x across width, uv.y along length)
+            -1.06f, -0.05f,  -2.70f,   0f, 0.00f,   qx, 0f, 0f, qw,
+             1.06f, -0.05f,  -2.70f,   1f, 0.00f,   qx, 0f, 0f, qw,
+             1.06f, -0.05f, -11.50f,   1f, 0.10f,   qx, 0f, 0f, qw,
+            -1.06f, -0.05f, -11.50f,   0f, 0.10f,   qx, 0f, 0f, qw,
+            // South channel
+            -1.06f, -0.05f,  11.50f,   0f, 0.00f,   qx, 0f, 0f, qw,
+             1.06f, -0.05f,  11.50f,   1f, 0.00f,   qx, 0f, 0f, qw,
+             1.06f, -0.05f,   2.70f,   1f, 0.10f,   qx, 0f, 0f, qw,
+            -1.06f, -0.05f,   2.70f,   0f, 0.10f,   qx, 0f, 0f, qw,
+            // East channel (uv.x across Z width, uv.y along X length so ripples flow radially outward from center octagon!)
+             2.70f, -0.05f,  -1.06f,   0f, 0.00f,   qx, 0f, 0f, qw,
+             2.70f, -0.05f,   1.06f,   1f, 0.00f,   qx, 0f, 0f, qw,
+            11.50f, -0.05f,   1.06f,   1f, 0.10f,   qx, 0f, 0f, qw,
+            11.50f, -0.05f,  -1.06f,   0f, 0.10f,   qx, 0f, 0f, qw,
+            // West channel
+            -2.70f, -0.05f,   1.06f,   0f, 0.00f,   qx, 0f, 0f, qw,
+            -2.70f, -0.05f,  -1.06f,   1f, 0.00f,   qx, 0f, 0f, qw,
+           -11.50f, -0.05f,  -1.06f,   1f, 0.10f,   qx, 0f, 0f, qw,
+           -11.50f, -0.05f,   1.06f,   0f, 0.10f,   qx, 0f, 0f, qw
+        )
+        val sVbuf = ByteBuffer.allocateDirect(sVerts.size * 4).order(ByteOrder.nativeOrder())
+        sVbuf.asFloatBuffer().put(sVerts)
+        sVbuf.rewind()
+        sanctuaryWaterVb = VertexBuffer.Builder()
+            .bufferCount(1)
+            .vertexCount(16)
+            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 36)
+            .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 12, 36)
+            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.FLOAT4, 20, 36)
+            .build(engine)
+        sanctuaryWaterVb.setBufferAt(engine, 0, sVbuf)
+
+        val sIdx = shortArrayOf(
+            0, 1, 2, 0, 2, 3,
+            4, 5, 6, 4, 6, 7,
+            8, 9, 10, 8, 10, 11,
+            12, 13, 14, 12, 14, 15
+        )
+        val sIbuf = ByteBuffer.allocateDirect(sIdx.size * 2).order(ByteOrder.nativeOrder())
+        sIbuf.asShortBuffer().put(sIdx)
+        sIbuf.rewind()
+        sanctuaryWaterIb = IndexBuffer.Builder()
+            .indexCount(24)
+            .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+            .build(engine)
+        sanctuaryWaterIb.setBuffer(engine, sIbuf)
+
+        engine.transformManager.create(sanctuaryWaterEntity)
+        RenderableManager.Builder(1)
+            .boundingBox(Box(0f, 0f, 0f, 12f, 0.2f, 12f))
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, sanctuaryWaterVb, sanctuaryWaterIb, 0, 24)
+            .material(0, waterMatInstance)
+            .castShadows(false)
+            .receiveShadows(true)
+            .culling(false)
+            .priority(4)
+            .build(engine, sanctuaryWaterEntity)
+
+        // Spark / Lantern glow quad
         val mVerts = floatArrayOf(
             -0.5f, -0.5f, 0f, 0f, 0f,
              0.5f, -0.5f, 0f, 1f, 0f,
@@ -300,29 +358,29 @@ class AnimatedWaterAndMotes(
         val mVbuf = ByteBuffer.allocateDirect(mVerts.size * 4).order(ByteOrder.nativeOrder())
         mVbuf.asFloatBuffer().put(mVerts)
         mVbuf.rewind()
-        moteVb = VertexBuffer.Builder()
+        sparkVb = VertexBuffer.Builder()
             .bufferCount(1)
             .vertexCount(4)
             .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 20)
             .attribute(VertexBuffer.VertexAttribute.UV0, 0, VertexBuffer.AttributeType.FLOAT2, 12, 20)
             .build(engine)
-        moteVb.setBufferAt(engine, 0, mVbuf)
+        sparkVb.setBufferAt(engine, 0, mVbuf)
 
         val mIbuf = ByteBuffer.allocateDirect(quadIdx.size * 2).order(ByteOrder.nativeOrder())
         mIbuf.asShortBuffer().put(quadIdx)
         mIbuf.rewind()
-        moteIb = IndexBuffer.Builder()
+        sparkIb = IndexBuffer.Builder()
             .indexCount(6)
             .bufferType(IndexBuffer.Builder.IndexType.USHORT)
             .build(engine)
-        moteIb.setBuffer(engine, mIbuf)
+        sparkIb.setBuffer(engine, mIbuf)
 
-        fun buildMoteRenderables(entities: IntArray, matInst: MaterialInstance) {
+        fun buildQuadRenderables(entities: IntArray, matInst: MaterialInstance) {
             for (e in entities) {
                 engine.transformManager.create(e)
                 RenderableManager.Builder(1)
                     .boundingBox(Box(0f, 0f, 0f, 0.35f, 0.35f, 0.35f))
-                    .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, moteVb, moteIb, 0, 6)
+                    .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, sparkVb, sparkIb, 0, 6)
                     .material(0, matInst)
                     .castShadows(false)
                     .receiveShadows(false)
@@ -331,16 +389,11 @@ class AnimatedWaterAndMotes(
                     .build(engine, e)
             }
         }
-        buildMoteRenderables(moteEntities, moteMatInstance)
-        buildMoteRenderables(burstEntities, burstMatInstance)
-        buildMoteRenderables(trailEntities, trailMatInstance)
-        buildMoteRenderables(lanternHaloEntities, lanternHaloMatInstance)
-        buildMoteRenderables(noorOrbEntities, noorOrbMatInstance)
-        buildMoteRenderables(guideEntities, guideMatInstance)
+        buildQuadRenderables(burstEntities, burstMatInstance)
+        buildQuadRenderables(lanternHaloEntities, lanternHaloMatInstance)
 
-        // Simple graceful gull/dove V-wing 2-triangle mesh
+        // Dawn bird silhouette
         val dVerts = floatArrayOf(
-            // center body front/back & left/right swept wing tips
              0.00f,  0.00f, -0.22f,
              0.00f, -0.02f,  0.18f,
             -0.55f,  0.16f,  0.06f,
@@ -380,9 +433,6 @@ class AnimatedWaterAndMotes(
         }
     }
 
-    /**
-     * Triggers a radiant 3D golden spark shower exploding outward when leaping through a medallion!
-     */
     fun triggerCollectBurst(x: Float, y: Float, z: Float) {
         burstOriginX = x
         burstOriginY = y
@@ -390,10 +440,27 @@ class AnimatedWaterAndMotes(
         burstAgeSec = 0f
     }
 
-    /**
-     * Updates PBR mirror water, floating golden light motes, 3D collect spark burst,
-     * cape Noor-Flow trail embers, and soaring horizon doves.
-     */
+    private fun applyWaterPalette(timeSec: Float, scrollZ: Float, isDawnOasis: Boolean) {
+        waterMatInstance.setParameter("uTime", timeSec)
+        waterMatInstance.setParameter("uScrollZ", scrollZ)
+
+        if (isDawnOasis) {
+            // Luminous crystal Alhambra emerald-turquoise oasis water with warm golden dawn caustics
+            waterMatInstance.setParameter("uDeepColor", 0.03f, 0.24f, 0.31f)
+            waterMatInstance.setParameter("uShallowTint", 0.11f, 0.50f, 0.54f)
+            waterMatInstance.setParameter("uCausticTint", 0.62f, 0.94f, 0.88f)
+            waterMatInstance.setParameter("uHighlightTint", 1.00f, 0.94f, 0.76f)
+            waterMatInstance.setParameter("uHighlightStrength", 0.42f)
+        } else {
+            // Rich moonlit sapphire-teal reflecting pools (clearly shows ripples, caustics & warm golden lantern shimmer — never flat black!)
+            waterMatInstance.setParameter("uDeepColor", 0.025f, 0.085f, 0.185f)
+            waterMatInstance.setParameter("uShallowTint", 0.075f, 0.215f, 0.340f)
+            waterMatInstance.setParameter("uCausticTint", 0.34f, 0.62f, 0.86f)
+            waterMatInstance.setParameter("uHighlightTint", 1.00f, 0.84f, 0.50f)
+            waterMatInstance.setParameter("uHighlightStrength", 0.52f)
+        }
+    }
+
     fun update(
         timeSec: Float,
         dt: Float,
@@ -407,33 +474,23 @@ class AnimatedWaterAndMotes(
         showMotes: Boolean,
         showTrailAndDoves: Boolean
     ) {
-        // 1. Physically-Based Reflecting Pools
+        if (sanctuaryWaterVisible) {
+            scene.removeEntity(sanctuaryWaterEntity)
+            sanctuaryWaterVisible = false
+        }
+
+        // 1. Flanking Rippling & Flowing Water Channels
         if (showWaterPools) {
             if (!poolsVisible) {
                 scene.addEntity(leftPoolEntity)
                 scene.addEntity(rightPoolEntity)
                 poolsVisible = true
             }
-            waterMatInstance.setParameter("uTime", timeSec)
-            waterMatInstance.setParameter("uScrollZ", runnerZ)
-
-            if (isZone4Oasis) {
-                // Sunlit crystal turquoise oasis water with warm golden sun glints
-                waterMatInstance.setParameter("uDeepColor", 0.02f, 0.22f, 0.28f)
-                waterMatInstance.setParameter("uShallowTint", 0.08f, 0.44f, 0.48f)
-                waterMatInstance.setParameter("uLanternTint", 1.00f, 0.90f, 0.62f)
-                waterMatInstance.setParameter("uLanternStrength", 0.35f)
-            } else {
-                // Deep dark-glass midnight indigo reflecting pool (realistic glossy mirror with delicate lantern glints!)
-                waterMatInstance.setParameter("uDeepColor", 0.015f, 0.028f, 0.075f)
-                waterMatInstance.setParameter("uShallowTint", 0.045f, 0.075f, 0.165f)
-                waterMatInstance.setParameter("uLanternTint", 1.00f, 0.72f, 0.28f)
-                waterMatInstance.setParameter("uLanternStrength", 0.95f)
-            }
+            applyWaterPalette(timeSec = timeSec, scrollZ = runnerZ, isDawnOasis = isZone4Oasis)
 
             val innerEdge = if (isZone4Oasis) 2.08f else 2.04f
             val poolWidth = if (isZone4Oasis) 1.78f else 2.28f
-            val waterY = -0.05f
+            val waterY = -0.045f
 
             Matrix.setIdentityM(tmpMat, 0)
             Matrix.translateM(tmpMat, 0, innerEdge, waterY, runnerZ)
@@ -450,35 +507,7 @@ class AnimatedWaterAndMotes(
             poolsVisible = false
         }
 
-        // 2. Varied Ambient Golden Motes that organically come and go (calm empty spells + gentle firefly drifts!)
-        val ambientWave = ((sin(timeSec * 0.24f) * 0.5f + 0.5f) - 0.32f) / 0.68f
-        val showWaveMotes = showMotes && ambientWave > 0.04f
-        if (showWaveMotes) {
-            if (!motesVisible) {
-                for (e in moteEntities) scene.addEntity(e)
-                motesVisible = true
-            }
-            val env = ambientWave.coerceIn(0f, 1f)
-            moteMatInstance.setParameter("uIntensity", (0.55f + 0.25f * sin(timeSec * 1.6f)) * env)
-            for (i in 0 until moteCount) {
-                val seed = moteSeeds[i]
-                val phase = timeSec * (0.35f + seed * 0.35f) + i * 2.1f
-                val mx = sin(phase * 0.7f + i) * (1.8f + seed * 2.4f)
-                val my = 0.85f + ((timeSec * (0.22f + seed * 0.22f) + seed * 4.5f) % 3.6f)
-                val mz = runnerZ - 2.0f - ((i.toFloat() / moteCount) * 28.0f)
-                val sz = (0.055f + 0.045f * (0.5f + 0.5f * sin(phase * 1.8f))) * env
-
-                Matrix.setIdentityM(tmpMat, 0)
-                Matrix.translateM(tmpMat, 0, mx, my, mz)
-                Matrix.scaleM(tmpMat, 0, sz, sz, sz)
-                engine.transformManager.setTransform(engine.transformManager.getInstance(moteEntities[i]), tmpMat)
-            }
-        } else if (motesVisible) {
-            for (e in moteEntities) scene.removeEntity(e)
-            motesVisible = false
-        }
-
-        // 3. Rich 18-spark Concentric Fibonacci Starburst on Circular Medallion Hit!
+        // 2. Tight, Tasteful 8-Spark Golden Impact Burst ONLY when hitting a golden globe!
         if (burstAgeSec < burstLifeSec) {
             burstAgeSec += dt
             val t = (burstAgeSec / burstLifeSec).coerceIn(0f, 1f)
@@ -486,21 +515,16 @@ class AnimatedWaterAndMotes(
                 for (e in burstEntities) scene.addEntity(e)
                 burstVisible = true
             }
-            val easeOut = 1f - (1f - t) * (1f - t) * (1f - t)
+            val easeOut = 1f - (1f - t) * (1f - t)
             val fade = (1f - t) * (1f - t)
-            burstMatInstance.setParameter("uIntensity", 1.95f * fade)
+            burstMatInstance.setParameter("uIntensity", 1.70f * fade)
             for (i in 0 until burstCount) {
-                val isOuterRing = i % 2 == 0
-                val ringIndex = i / 2
-                val ringTotal = burstCount / 2
-                val baseAngle = (ringIndex.toFloat() / ringTotal) * (2f * PI.toFloat()) + (if (isOuterRing) 0f else 0.35f)
-                val angle = baseAngle + t * (if (isOuterRing) 1.65f else -1.15f)
-                val maxR = if (isOuterRing) 2.25f else 1.35f
-                val radius = 0.22f + maxR * easeOut
+                val angle = (i.toFloat() / burstCount) * (2f * PI.toFloat()) + t * 0.6f
+                val radius = 0.14f + 0.92f * easeOut
                 val px = burstOriginX + cos(angle) * radius
-                val py = burstOriginY + sin(angle) * radius * 0.78f + t * (if (isOuterRing) 0.75f else 0.42f)
-                val pz = burstOriginZ - t * 0.85f
-                val sz = (if (isOuterRing) 0.145f else 0.105f) * (0.35f + 0.85f * fade)
+                val py = burstOriginY + sin(angle) * radius * 0.85f + t * 0.25f
+                val pz = burstOriginZ - t * 0.35f
+                val sz = 0.085f * (0.35f + 0.65f * fade)
 
                 Matrix.setIdentityM(tmpMat, 0)
                 Matrix.translateM(tmpMat, 0, px, py, pz)
@@ -512,41 +536,14 @@ class AnimatedWaterAndMotes(
             burstVisible = false
         }
 
-        // 4. Brief Cape Noor-Flow Wisps (ONLY appear softly right after a leap, then vanish during calm cruise!)
-        val showWisps = showTrailAndDoves && (runnerY > 0.08f || burstAgeSec < 1.1f)
-        if (showWisps) {
-            if (!trailVisible) {
-                for (e in trailEntities) scene.addEntity(e)
-                trailVisible = true
-            }
-            val wispAlpha = if (runnerY > 0.08f) 0.72f else ((1.1f - burstAgeSec) / 1.1f).coerceIn(0f, 0.72f)
-            trailMatInstance.setParameter("uIntensity", wispAlpha)
-            for (i in 0 until trailCount) {
-                val u = ((timeSec * 1.4f + i.toFloat() / trailCount) % 1.0f)
-                val driftX = -0.20f - u * 0.50f
-                val px = runnerX + driftX
-                val py = runnerY + 0.85f + u * 0.40f
-                val pz = runnerZ + 0.35f + u * 1.8f
-                val sz = (0.085f * (1f - u) + 0.02f)
-
-                Matrix.setIdentityM(tmpMat, 0)
-                Matrix.translateM(tmpMat, 0, px, py, pz)
-                Matrix.scaleM(tmpMat, 0, sz, sz, sz)
-                engine.transformManager.setTransform(engine.transformManager.getInstance(trailEntities[i]), tmpMat)
-            }
-        } else if (trailVisible) {
-            for (e in trailEntities) scene.removeEntity(e)
-            trailVisible = false
-        }
-
-        // 5. Peaceful Soaring Horizon Doves (Zones 2–4, high above the colonnades!)
-        val showDoves = showTrailAndDoves && worldProgress > 0.22f
+        // 3. Peaceful Soaring Horizon Birds high in the distant sky (Zones 2-4)
+        val showDoves = showTrailAndDoves && worldProgress > 0.25f
         if (showDoves) {
             if (!dovesVisible) {
                 for (e in doveEntities) scene.addEntity(e)
                 dovesVisible = true
             }
-            val warmFactor = ((worldProgress - 0.22f) / 0.6f).coerceIn(0f, 1f)
+            val warmFactor = ((worldProgress - 0.25f) / 0.6f).coerceIn(0f, 1f)
             doveMatInstance.setParameter(
                 "uColor",
                 0.78f + 0.20f * warmFactor,
@@ -554,16 +551,16 @@ class AnimatedWaterAndMotes(
                 0.76f + 0.14f * warmFactor
             )
             for (i in 0 until doveCount) {
-                val cycle = (timeSec * 0.26f + i * 0.19f) % 1.0f
-                val glideX = -11.0f + cycle * 22.0f + sin(timeSec * 0.9f + i) * 0.8f
-                val glideY = 7.4f + (i % 3) * 1.35f + sin(timeSec * 1.6f + i * 1.4f) * 0.45f
-                val glideZ = runnerZ - 26.0f - (i * 4.5f)
-                val flapScaleY = 0.45f + 0.85f * sin(timeSec * 6.8f + i * 1.9f)
+                val cycle = (timeSec * 0.22f + i * 0.21f) % 1.0f
+                val glideX = -12.0f + cycle * 24.0f + sin(timeSec * 0.8f + i) * 0.8f
+                val glideY = 8.2f + (i % 3) * 1.4f + sin(timeSec * 1.5f + i * 1.4f) * 0.4f
+                val glideZ = runnerZ - 32.0f - (i * 5.0f)
+                val flapScaleY = 0.45f + 0.80f * sin(timeSec * 6.5f + i * 1.9f)
 
                 Matrix.setIdentityM(tmpMat, 0)
                 Matrix.translateM(tmpMat, 0, glideX, glideY, glideZ)
                 Matrix.rotateM(tmpMat, 0, -24f, 0f, 1f, 0f)
-                Matrix.scaleM(tmpMat, 0, 0.75f, max(0.18f, flapScaleY), 0.75f)
+                Matrix.scaleM(tmpMat, 0, 0.70f, max(0.18f, flapScaleY), 0.70f)
                 engine.transformManager.setTransform(engine.transformManager.getInstance(doveEntities[i]), tmpMat)
             }
         } else if (dovesVisible) {
@@ -573,7 +570,7 @@ class AnimatedWaterAndMotes(
     }
 
     /**
-     * Updates warm pulsing amber halo glows around hanging courtyard lanterns & portal lanterns!
+     * Tight, subtle candle glow strictly centered inside hanging brass lantern panes (no oversized foggy blobs!).
      */
     fun updateLanternHalos(
         timeSec: Float,
@@ -593,22 +590,22 @@ class AnimatedWaterAndMotes(
             lanternHalosVisible = true
         }
         val dawnFade = (1f - ((worldProgress - 0.52f) / 0.26f).coerceIn(0f, 1f))
-        val flicker = 0.88f + 0.12f * sin(timeSec * 4.2f) + 0.05f * sin(timeSec * 9.7f)
-        lanternHaloMatInstance.setParameter("uIntensity", 1.05f * dawnFade * flicker)
+        val flicker = 0.92f + 0.08f * sin(timeSec * 3.8f)
+        lanternHaloMatInstance.setParameter("uIntensity", 0.72f * dawnFade * flicker)
 
-        val baseBayIdx = kotlin.math.floor(runnerZ / 12.0f).toInt()
+        val baseBayIdx = floor(runnerZ / 12.0f).toInt()
         var slot = 0
         for (bayOff in 0..3) {
             val bayIdx = baseBayIdx - bayOff
             val bayZ = bayIdx * 12.0f
-            val isCloister = kotlin.math.abs(bayIdx) % 4 == 3 || worldProgress >= 0.25f
+            val isCloister = worldProgress >= 0.25f
             val sideX = if (isCloister) 2.18f else 3.55f
-            val lampY = if (isCloister) 3.58f else 3.52f
+            val lampY = if (isCloister) 4.10f else 4.05f
             val lampZ = if (isCloister) bayZ - 0.2f else bayZ
 
             for (sign in intArrayOf(-1, 1)) {
                 if (slot < lanternHaloCount) {
-                    val scale = 1.95f + 0.14f * sin(timeSec * 2.8f + slot * 1.1f)
+                    val scale = 0.95f
                     Matrix.setIdentityM(tmpMat, 0)
                     Matrix.translateM(tmpMat, 0, sign * sideX, lampY, lampZ)
                     Matrix.scaleM(tmpMat, 0, scale, scale, 1f)
@@ -617,17 +614,14 @@ class AnimatedWaterAndMotes(
                 }
             }
 
-            // Portal keystone lantern halo on Zone 1 portal arches
-            if (worldProgress < 0.26f && kotlin.math.abs(bayIdx) % 3 == 2 && slot < lanternHaloCount) {
-                val pScale = 2.35f + 0.16f * sin(timeSec * 2.3f + bayIdx)
+            if (worldProgress < 0.25f && abs(bayIdx) % 3 == 2 && slot < lanternHaloCount) {
                 Matrix.setIdentityM(tmpMat, 0)
-                Matrix.translateM(tmpMat, 0, 0f, 3.92f, bayZ - 6.0f)
-                Matrix.scaleM(tmpMat, 0, pScale, pScale, 1f)
+                Matrix.translateM(tmpMat, 0, 0f, 4.45f, bayZ - 6.0f)
+                Matrix.scaleM(tmpMat, 0, 1.15f, 1.15f, 1f)
                 engine.transformManager.setTransform(engine.transformManager.getInstance(lanternHaloEntities[slot]), tmpMat)
                 slot++
             }
         }
-        // Hide any unused halo slots cleanly
         while (slot < lanternHaloCount) {
             Matrix.setIdentityM(tmpMat, 0)
             Matrix.scaleM(tmpMat, 0, 0f, 0f, 0f)
@@ -636,10 +630,6 @@ class AnimatedWaterAndMotes(
         }
     }
 
-    /**
-     * Updates Subway Surfers / Temple Run inspired collectible Noor Orbs & guiding floor trail.
-     * Returns true if the runner carved through a bonus Noor Orb this frame!
-     */
     fun updateNoorOrbsAndGuide(
         timeSec: Float,
         runnerX: Float,
@@ -648,112 +638,34 @@ class AnimatedWaterAndMotes(
         targetMedX: Float,
         targetMedZ: Float,
         active: Boolean
-    ): Boolean {
-        if (!active) {
-            if (noorOrbsVisible) {
-                for (e in noorOrbEntities) scene.removeEntity(e)
-                noorOrbsVisible = false
-            }
-            if (guidesVisible) {
-                for (e in guideEntities) scene.removeEntity(e)
-                guidesVisible = false
-            }
-            return false
-        }
-        if (!noorOrbsVisible) {
-            for (e in noorOrbEntities) scene.addEntity(e)
-            noorOrbsVisible = true
-            for (i in 0 until noorOrbCount) {
-                val lane = when ((i + 1) % 3) { 0 -> -1.05f; 1 -> 1.05f; else -> 0f }
-                noorOrbX[i] = lane
-                noorOrbZ[i] = runnerZ - 9.0f - i * 5.2f
-                noorOrbCollected[i] = false
-                nextOrbSeq = i + 1
-            }
-        }
-        if (!guidesVisible) {
-            for (e in guideEntities) scene.addEntity(e)
-            guidesVisible = true
-        }
+    ): Boolean = false
 
-        // 1. Subtle golden guiding trail leading from runner toward next medallion lane
-        guideMatInstance.setParameter("uIntensity", 0.58f + 0.14f * sin(timeSec * 3.4f))
-        for (i in 0 until guideCount) {
-            val u = (i + 1).toFloat() / (guideCount + 1).toFloat()
-            val gx = runnerX + (targetMedX - runnerX) * u
-            val gz = runnerZ + (targetMedZ - runnerZ) * u
-            val gy = 0.24f + sin(timeSec * 4.0f - i * 0.9f) * 0.05f
-            val gScale = 0.22f * (0.75f + 0.3f * sin(timeSec * 4.0f - i * 0.8f))
-            Matrix.setIdentityM(tmpMat, 0)
-            Matrix.translateM(tmpMat, 0, gx, gy, gz)
-            Matrix.scaleM(tmpMat, 0, gScale, gScale, gScale)
-            engine.transformManager.setTransform(engine.transformManager.getInstance(guideEntities[i]), tmpMat)
-        }
+    fun resetNoorOrbs() = Unit
 
-        // 2. Collectible Bonus Noor Orbs on side & center lanes
-        var collectedAny = false
-        noorOrbMatInstance.setParameter("uIntensity", 1.38f + 0.22f * sin(timeSec * 4.5f))
-        for (i in 0 until noorOrbCount) {
-            if (noorOrbZ[i] > runnerZ + 2.5f) {
-                val lane = when (nextOrbSeq % 5) {
-                    0 -> -1.05f
-                    1 -> 1.05f
-                    2 -> 0.0f
-                    3 -> 1.05f
-                    else -> -1.05f
-                }
-                nextOrbSeq++
-                noorOrbX[i] = lane
-                noorOrbZ[i] = runnerZ - 26.0f - (i % 3) * 4.2f
-                noorOrbCollected[i] = false
-            }
-
-            if (!noorOrbCollected[i]) {
-                val dx = kotlin.math.abs(runnerX - noorOrbX[i])
-                val dz = kotlin.math.abs(runnerZ - noorOrbZ[i])
-                if (dx < 0.72f && dz < 0.95f && runnerY < 1.35f) {
-                    noorOrbCollected[i] = true
-                    collectedAny = true
-                    triggerCollectBurst(noorOrbX[i], 0.88f, noorOrbZ[i])
-                }
-            }
-
-            if (noorOrbCollected[i]) {
-                Matrix.setIdentityM(tmpMat, 0)
-                Matrix.scaleM(tmpMat, 0, 0f, 0f, 0f)
-            } else {
-                val bobY = 0.78f + sin(timeSec * 3.1f + i * 1.4f) * 0.14f
-                val orbSize = 0.42f + 0.06f * sin(timeSec * 4.2f + i)
-                Matrix.setIdentityM(tmpMat, 0)
-                Matrix.translateM(tmpMat, 0, noorOrbX[i], bobY, noorOrbZ[i])
-                Matrix.scaleM(tmpMat, 0, orbSize, orbSize, orbSize)
-            }
-            engine.transformManager.setTransform(engine.transformManager.getInstance(noorOrbEntities[i]), tmpMat)
-        }
-        return collectedAny
-    }
-
-    fun resetNoorOrbs() {
-        noorOrbsVisible = false
-        for (e in noorOrbEntities) scene.removeEntity(e)
-    }
-
+    /**
+     * Renders living, rippling, caustic-shimmering water inside all 4 Chahar-Bagh channels of My Oasis!
+     */
     fun updateSanctuaryWater(timeSec: Float, dt: Float, atmosphereProgress: Float) {
-        // Sanctuary Chahar-Bagh channels are baked millimeter-exact into sanctuary_oasis_courtyard.glb;
-        // drive floating golden light motes & soaring doves cleanly without overhanging runner water quads!
-        update(
+        if (poolsVisible) {
+            scene.removeEntity(leftPoolEntity)
+            scene.removeEntity(rightPoolEntity)
+            poolsVisible = false
+        }
+        if (burstVisible) {
+            for (e in burstEntities) scene.removeEntity(e)
+            burstVisible = false
+        }
+        if (!sanctuaryWaterVisible) {
+            scene.addEntity(sanctuaryWaterEntity)
+            sanctuaryWaterVisible = true
+        }
+        applyWaterPalette(
             timeSec = timeSec,
-            dt = dt,
-            runnerX = 0f,
-            runnerY = 0f,
-            runnerZ = 4.0f,
-            worldProgress = atmosphereProgress,
-            flowIntensity = 0f,
-            showWaterPools = false,
-            isZone4Oasis = atmosphereProgress >= 0.5f,
-            showMotes = true,
-            showTrailAndDoves = atmosphereProgress >= 0.25f
+            scrollZ = 0f,
+            isDawnOasis = atmosphereProgress >= 0.45f
         )
+        Matrix.setIdentityM(tmpMat, 0)
+        engine.transformManager.setTransform(engine.transformManager.getInstance(sanctuaryWaterEntity), tmpMat)
     }
 
     fun destroy() {
@@ -761,13 +673,10 @@ class AnimatedWaterAndMotes(
             scene.removeEntity(leftPoolEntity)
             scene.removeEntity(rightPoolEntity)
         }
-        if (motesVisible) for (e in moteEntities) scene.removeEntity(e)
+        if (sanctuaryWaterVisible) scene.removeEntity(sanctuaryWaterEntity)
         if (burstVisible) for (e in burstEntities) scene.removeEntity(e)
-        if (trailVisible) for (e in trailEntities) scene.removeEntity(e)
         if (dovesVisible) for (e in doveEntities) scene.removeEntity(e)
         if (lanternHalosVisible) for (e in lanternHaloEntities) scene.removeEntity(e)
-        if (noorOrbsVisible) for (e in noorOrbEntities) scene.removeEntity(e)
-        if (guidesVisible) for (e in guideEntities) scene.removeEntity(e)
 
         fun destroyList(arr: IntArray) {
             for (e in arr) {
@@ -775,31 +684,25 @@ class AnimatedWaterAndMotes(
                 EntityManager.get().destroy(e)
             }
         }
-        destroyList(intArrayOf(leftPoolEntity, rightPoolEntity))
-        destroyList(moteEntities)
+        destroyList(intArrayOf(leftPoolEntity, rightPoolEntity, sanctuaryWaterEntity))
         destroyList(burstEntities)
-        destroyList(trailEntities)
         destroyList(doveEntities)
         destroyList(lanternHaloEntities)
-        destroyList(noorOrbEntities)
-        destroyList(guideEntities)
 
         engine.destroyMaterialInstance(waterMatInstance)
-        engine.destroyMaterialInstance(moteMatInstance)
         engine.destroyMaterialInstance(burstMatInstance)
-        engine.destroyMaterialInstance(trailMatInstance)
         engine.destroyMaterialInstance(lanternHaloMatInstance)
-        engine.destroyMaterialInstance(noorOrbMatInstance)
-        engine.destroyMaterialInstance(guideMatInstance)
         engine.destroyMaterialInstance(doveMatInstance)
-        engine.destroyMaterial(waterMaterial)
-        engine.destroyMaterial(moteMaterial)
-        engine.destroyMaterial(doveMaterial)
         engine.destroyVertexBuffer(waterVb)
         engine.destroyIndexBuffer(waterIb)
-        engine.destroyVertexBuffer(moteVb)
-        engine.destroyIndexBuffer(moteIb)
+        engine.destroyVertexBuffer(sanctuaryWaterVb)
+        engine.destroyIndexBuffer(sanctuaryWaterIb)
+        engine.destroyVertexBuffer(sparkVb)
+        engine.destroyIndexBuffer(sparkIb)
         engine.destroyVertexBuffer(doveVb)
         engine.destroyIndexBuffer(doveIb)
+        engine.destroyMaterial(waterMaterial)
+        engine.destroyMaterial(sparkMaterial)
+        engine.destroyMaterial(doveMaterial)
     }
 }

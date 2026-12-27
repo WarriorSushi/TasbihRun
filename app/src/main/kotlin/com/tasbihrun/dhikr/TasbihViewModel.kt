@@ -110,9 +110,12 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
     private val _completionSummary = MutableStateFlow<RunCompletionSummary?>(null)
     val completionSummary: StateFlow<RunCompletionSummary?> = _completionSummary.asStateFlow()
 
-    // Incremented every time a bead successfully advances so the 3D engine triggers a graceful leap
+    // Incremented every time a bead successfully advances so the 3D engine triggers a speed-matched run & leap
     private val _leapTriggerCounter = MutableStateFlow(0L)
     val leapTriggerCounter: StateFlow<Long> = _leapTriggerCounter.asStateFlow()
+
+    private val _latestFlickSpeedFactor = MutableStateFlow(0.55f)
+    val latestFlickSpeedFactor: StateFlow<Float> = _latestFlickSpeedFactor.asStateFlow()
 
     private var stateMachine: SunnahRunStateMachine? = null
     private var timerJob: Job? = null
@@ -318,7 +321,7 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         audioHaptics.onBeadDragTick(fraction)
     }
 
-    fun onBeadAdvanced() {
+    fun onBeadAdvanced(flickSpeedFactor: Float = 0.55f) {
         val machine = stateMachine ?: return
         val now = System.currentTimeMillis()
         val result = machine.advanceBead(now)
@@ -333,6 +336,7 @@ class TasbihViewModel(application: Application) : AndroidViewModel(application) 
         if (result.zoneChanged) {
             audioHaptics.setAmbienceZone(result.snapshot.currentZone, active = true)
         }
+        _latestFlickSpeedFactor.value = flickSpeedFactor.coerceIn(0.08f, 1.0f)
         _leapTriggerCounter.value = _leapTriggerCounter.value + 1L
 
         if (result.justCompleted && result.completionSummary != null) {

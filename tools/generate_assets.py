@@ -1299,18 +1299,37 @@ def build_zone4_domed_pavilion():
 
 
 def build_dhikr_medallion():
-    """Sleek thin polished metallic gold coin rim (matching the luminous golden coin in concept art!)."""
+    """Sleek, jewel-like tiny 3D polished 24k golden globe (runner hits the globe; crisp hovering word card floats above via thin stem!)."""
     reset_scene()
-    gold_frame = make_pbr_material(
+    gold_globe_mat = make_pbr_material(
         "MedallionGoldFrame",
-        base_color=(0.98, 0.78, 0.30, 1.0),
-        metallic=0.92,
-        roughness=0.16,
-        emission_color=(1.0, 0.78, 0.28, 1.0),
-        emission_strength=0.65,
+        base_color=(0.99, 0.80, 0.30, 1.0),
+        metallic=0.90,
+        roughness=0.14,
+        emission_color=(1.0, 0.76, 0.24, 1.0),
+        emission_strength=0.55,
     )
-    disc = add_cylinder("MedallionCoinBody", 0.47, 0.47, 0.055, 36, (0.0, 0.0, 0.0), gold_frame)
-    disc.rotation_euler = Euler((math.pi * 0.5, 0.0, 0.0), "XYZ")
+    gold_ring_mat = make_pbr_material(
+        "GlobeEquatorialTrim",
+        base_color=(1.0, 0.90, 0.58, 1.0),
+        metallic=0.95,
+        roughness=0.10,
+        emission_color=(1.0, 0.85, 0.42, 1.0),
+        emission_strength=0.75,
+    )
+    mesh = bpy.data.meshes.new("GoldenDhikrGlobe")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=20, radius=0.20)
+    bm.to_mesh(mesh)
+    bm.free()
+    globe = bpy.data.objects.new("GoldenDhikrGlobe", mesh)
+    globe.data.materials.append(gold_globe_mat)
+    bpy.context.collection.objects.link(globe)
+    set_smooth(globe, True)
+
+    # Delicate sculpted crown & base finial caps where the thin vertical card line connects!
+    add_cylinder("GlobeTopCrown", 0.045, 0.022, 0.06, 14, (0.0, 0.0, 0.20), gold_ring_mat)
+    add_cylinder("GlobeBotCrown", 0.022, 0.045, 0.05, 14, (0.0, 0.0, -0.20), gold_ring_mat)
     export_glb("dhikr_medallion.glb")
 
 
@@ -1369,12 +1388,6 @@ def build_sanctuary_oasis_courtyard():
 
     add_box("PoolBasinNS", (2.20, 23.2, 0.14), (0.0, 0.0, -0.38), mats["pool_basin"], 0.25)
     add_box("PoolBasinEW", (23.2, 2.20, 0.14), (0.0, 0.0, -0.38), mats["pool_basin"], 0.25)
-
-    # Glowing turquoise water surfaces baked right into the Chahar-Bagh channels so alignment is 100% millimeter-exact!
-    add_box("WaterChannelN", (2.12, 8.8, 0.06), (0.0, 7.1, -0.08), mats["water_fountain"], 0.35)
-    add_box("WaterChannelS", (2.12, 8.8, 0.06), (0.0, -7.1, -0.08), mats["water_fountain"], 0.35)
-    add_box("WaterChannelE", (8.8, 2.12, 0.06), (7.1, 0.0, -0.08), mats["water_fountain"], 0.35)
-    add_box("WaterChannelW", (8.8, 2.12, 0.06), (-7.1, 0.0, -0.08), mats["water_fountain"], 0.35)
 
     # Central octagonal inlaid star-marble platform with low limestone rim
     add_cylinder("CenterOctagonRim", 3.15, 3.22, 0.44, 8, (0.0, 0.0, -0.18), mats["limestone"], smooth=False)

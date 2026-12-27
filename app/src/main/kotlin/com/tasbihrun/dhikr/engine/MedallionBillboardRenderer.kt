@@ -6,6 +6,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.google.android.filament.Box
@@ -23,14 +24,13 @@ import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.MedallionScript
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Renders crystal-clear 3D glowing golden Islamic geometric Dhikr Medallions
- * supporting Arabic + English Transliteration (default), Arabic-only, English-only,
- * and optional English meaning, plus an additive warm golden sparkle halo.
+ * Renders the Floating Dhikr Globe Assembly:
+ * 1. Soft tight golden aura around the 3D Golden Globe (`models/dhikr_medallion.glb`) that the runner hits.
+ * 2. A crisp, thin vertical golden connecting line rising from the top of the globe.
+ * 3. A crystal-clear, ultra-legible solid Warm-Alabaster Hovering Card above the line displaying
+ *    large, high-contrast Arabic calligraphy and clean English words (zero tiny squished circle text!).
  */
 class MedallionBillboardRenderer(private val engine: Engine) {
 
@@ -41,23 +41,26 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     )
 
     private val textureCache = mutableMapOf<CacheKey, Texture>()
-    private val haloTexture: Texture
+    private val globeAuraTexture: Texture
+    private val stemTexture: Texture
     private val shockwaveTexture: Texture
-    private val discMaterial: Material
+    private val cardMaterial: Material
     private val haloMaterial: Material
     private val quadVertexBuffer: VertexBuffer
     private val quadIndexBuffer: IndexBuffer
-    private val sampler = TextureSampler(
+    private val cardSampler = TextureSampler(
         TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
         TextureSampler.MagFilter.LINEAR,
         TextureSampler.WrapMode.CLAMP_TO_EDGE
-    )
+    ).apply {
+        anisotropy = 4.0f
+    }
 
     init {
         MaterialBuilder.init()
 
-        val discPkg = MaterialBuilder()
-            .name("MedallionDiscMaterial")
+        val cardPkg = MaterialBuilder()
+            .name("HoveringDhikrCardMaterial")
             .platform(MaterialBuilder.Platform.MOBILE)
             .shading(MaterialBuilder.Shading.UNLIT)
             .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
@@ -80,18 +83,19 @@ class MedallionBillboardRenderer(private val engine: Engine) {
                     vec2 uv = getUV0();
                     vec4 c = texture(materialParams_albedoTex, uv);
                     float alpha = c.a * materialParams.opacity;
+                    if (alpha < 0.02) discard;
                     material.baseColor = vec4(c.rgb * materialParams.glowBoost * alpha, alpha);
                 }
                 """.trimIndent()
             )
             .build()
 
-        discMaterial = Material.Builder()
-            .payload(discPkg.buffer, discPkg.buffer.remaining())
+        cardMaterial = Material.Builder()
+            .payload(cardPkg.buffer, cardPkg.buffer.remaining())
             .build(engine)
 
         val haloPkg = MaterialBuilder()
-            .name("MedallionHaloMaterial")
+            .name("GlobeAuraMaterial")
             .platform(MaterialBuilder.Platform.MOBILE)
             .shading(MaterialBuilder.Shading.UNLIT)
             .blending(MaterialBuilder.BlendingMode.ADD)
@@ -120,9 +124,8 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             .payload(haloPkg.buffer, haloPkg.buffer.remaining())
             .build(engine)
 
-        // Unit quad [-0.5..+0.5] in XY facing +Z, with UV0 (flipped V for Android Bitmap top-left origin)
+        // Unit quad [-0.5..+0.5] in XY facing +Z
         val vertices = floatArrayOf(
-            // x, y, z,    u, v
             -0.5f, -0.5f, 0f, 0f, 1f,
              0.5f, -0.5f, 0f, 1f, 1f,
              0.5f,  0.5f, 0f, 1f, 0f,
@@ -151,9 +154,20 @@ class MedallionBillboardRenderer(private val engine: Engine) {
             .build(engine)
         quadIndexBuffer.setBuffer(engine, iBuf)
 
-        haloTexture = buildHaloTexture()
-        shockwaveTexture = buildShockwaveRingTexture()
+        globeAuraTexture = buildTightGlobeAuraTexture()
+        stemTexture = buildThinConnectorStemTexture()
+        shockwaveTexture = buildCleanImpactRippleTexture()
     }
+
+    class MedallionVisualEntity(
+        val rootEntity: Int,
+        val frontFaceEntity: Int, // Hovering wide Arabic + English card
+        val stemEntity: Int,      // Thin vertical golden connector line from globe -> card
+        val haloEntity: Int,      // Tight soft golden aura centered at the 3D globe (0, 0, 0)
+        val frontMatInstance: MaterialInstance,
+        val stemMatInstance: MaterialInstance,
+        val haloMatInstance: MaterialInstance
+    )
 
     class ShockwaveVisualEntity(
         val entity: Int,
@@ -165,11 +179,11 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val e = em.create()
         engine.transformManager.create(e)
         val inst = haloMaterial.createInstance()
-        inst.setParameter("haloTex", shockwaveTexture, sampler)
-        inst.setParameter("intensity", 1.8f)
+        inst.setParameter("haloTex", shockwaveTexture, cardSampler)
+        inst.setParameter("intensity", 1.5f)
 
         RenderableManager.Builder(1)
-            .boundingBox(Box(0f, 0f, 0f, 2.2f, 2.2f, 0.1f))
+            .boundingBox(Box(0f, 0f, 0f, 1.5f, 1.5f, 0.1f))
             .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, quadVertexBuffer, quadIndexBuffer, 0, 6)
             .material(0, inst)
             .castShadows(false)
@@ -187,14 +201,12 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         engine.destroyMaterialInstance(sw.matInstance)
     }
 
-    class MedallionVisualEntity(
-        val rootEntity: Int,
-        val frontFaceEntity: Int,
-        val haloEntity: Int,
-        val frontMatInstance: MaterialInstance,
-        val haloMatInstance: MaterialInstance
-    )
-
+    /**
+     * Root entity sits at the exact center of the 3D Golden Globe (0, 0, 0).
+     * - [haloEntity]: Tight 0.82m soft warm aura hugging the 0.20m-radius golden globe (ZERO random dots!).
+     * - [stemEntity]: Thin vertical line from y = +0.20m (top of globe) to y = +0.76m (bottom of card).
+     * - [frontFaceEntity]: Crisp wide hovering card (2.26m wide x 0.85m tall) centered at y = +1.17m!
+     */
     fun createMedallionVisual(
         phrase: DhikrPhrase,
         script: MedallionScript,
@@ -205,53 +217,79 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val root = em.create()
         tm.create(root)
 
-        val front = em.create()
-        tm.create(front, tm.getInstance(root), floatArrayOf(
-            1.08f, 0f, 0f, 0f,
-            0f, 1.08f, 0f, 0f,
+        // 1. Wide Hovering Arabic + English Card above the globe
+        val card = em.create()
+        tm.create(card, tm.getInstance(root), floatArrayOf(
+            2.26f, 0f, 0f, 0f,
+            0f, 0.85f, 0f, 0f,
             0f, 0f, 1f, 0f,
-            0f, 0f, 0.068f, 1f
+            0f, 1.17f, 0.02f, 1f
         ))
 
+        // 2. Thin Vertical Golden Connecting Line (globe top y=0.20 -> card base y=0.76, center y=0.48, height=0.58)
+        val stem = em.create()
+        tm.create(stem, tm.getInstance(root), floatArrayOf(
+            0.14f, 0f, 0f, 0f,
+            0f, 0.58f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0.48f, 0.01f, 1f
+        ))
+
+        // 3. Tight Soft Golden Aura around the tiny 3D Golden Globe at (0, 0, 0)
         val halo = em.create()
         tm.create(halo, tm.getInstance(root), floatArrayOf(
-            2.10f, 0f, 0f, 0f,
-            0f, 2.10f, 0f, 0f,
+            0.84f, 0f, 0f, 0f,
+            0f, 0.84f, 0f, 0f,
             0f, 0f, 1f, 0f,
             0f, 0f, -0.02f, 1f
         ))
 
-        val frontInst = discMaterial.createInstance()
-        val tex = getOrCreateMedallionTexture(phrase, script, showMeaning)
-        frontInst.setParameter("albedoTex", tex, sampler)
-        frontInst.setParameter("glowBoost", 1.18f)
-        frontInst.setParameter("opacity", 1.0f)
+        val cardInst = cardMaterial.createInstance()
+        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning)
+        cardInst.setParameter("albedoTex", tex, cardSampler)
+        cardInst.setParameter("glowBoost", 1.02f)
+        cardInst.setParameter("opacity", 1.0f)
 
         RenderableManager.Builder(1)
-            .boundingBox(Box(0f, 0f, 0f, 0.6f, 0.6f, 0.05f))
+            .boundingBox(Box(0f, 0f, 0f, 1.2f, 0.5f, 0.05f))
             .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, quadVertexBuffer, quadIndexBuffer, 0, 6)
-            .material(0, frontInst)
+            .material(0, cardInst)
+            .castShadows(false)
+            .receiveShadows(false)
+            .culling(false)
+            .priority(6)
+            .build(engine, card)
+
+        val stemInst = cardMaterial.createInstance()
+        stemInst.setParameter("albedoTex", stemTexture, cardSampler)
+        stemInst.setParameter("glowBoost", 1.12f)
+        stemInst.setParameter("opacity", 1.0f)
+
+        RenderableManager.Builder(1)
+            .boundingBox(Box(0f, 0f, 0f, 0.1f, 0.35f, 0.05f))
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, quadVertexBuffer, quadIndexBuffer, 0, 6)
+            .material(0, stemInst)
             .castShadows(false)
             .receiveShadows(false)
             .culling(false)
             .priority(5)
-            .build(engine, front)
+            .build(engine, stem)
 
         val haloInst = haloMaterial.createInstance()
-        haloInst.setParameter("haloTex", haloTexture, sampler)
-        haloInst.setParameter("intensity", 0.92f)
+        haloInst.setParameter("haloTex", globeAuraTexture, cardSampler)
+        haloInst.setParameter("intensity", 0.82f)
 
         RenderableManager.Builder(1)
-            .boundingBox(Box(0f, 0f, 0f, 1.1f, 1.1f, 0.05f))
+            .boundingBox(Box(0f, 0f, 0f, 0.5f, 0.5f, 0.05f))
             .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, quadVertexBuffer, quadIndexBuffer, 0, 6)
             .material(0, haloInst)
             .castShadows(false)
             .receiveShadows(false)
             .culling(false)
-            .priority(6)
+            .priority(5)
             .build(engine, halo)
 
-        return MedallionVisualEntity(root, front, halo, frontInst, haloInst)
+        return MedallionVisualEntity(root, card, stem, halo, cardInst, stemInst, haloInst)
     }
 
     fun updateMedallionText(
@@ -260,22 +298,31 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         script: MedallionScript,
         showMeaning: Boolean
     ) {
-        val tex = getOrCreateMedallionTexture(phrase, script, showMeaning)
-        visual.frontMatInstance.setParameter("albedoTex", tex, sampler)
+        val tex = getOrCreateHoveringCardTexture(phrase, script, showMeaning)
+        visual.frontMatInstance.setParameter("albedoTex", tex, cardSampler)
     }
 
     fun destroyMedallionVisual(visual: MedallionVisualEntity) {
         engine.destroyEntity(visual.frontFaceEntity)
+        engine.destroyEntity(visual.stemEntity)
         engine.destroyEntity(visual.haloEntity)
         engine.destroyEntity(visual.rootEntity)
         EntityManager.get().destroy(visual.frontFaceEntity)
+        EntityManager.get().destroy(visual.stemEntity)
         EntityManager.get().destroy(visual.haloEntity)
         EntityManager.get().destroy(visual.rootEntity)
         engine.destroyMaterialInstance(visual.frontMatInstance)
+        engine.destroyMaterialInstance(visual.stemMatInstance)
         engine.destroyMaterialInstance(visual.haloMatInstance)
     }
 
-    private fun getOrCreateMedallionTexture(
+    /**
+     * High-DPI 1024x384 Solid Warm-Ivory Hovering Card Texture:
+     * - Crisp 98% solid warm alabaster background (#FDFBF5) so background pillars NEVER bleed through text!
+     * - Clean, refined warm burnished-gold border (#D49A2A) + delicate bottom pointer notch where the thin stem meets the card.
+     * - Huge, razor-sharp deep charcoal Arabic script + bold, effortless-to-read English word below!
+     */
+    private fun getOrCreateHoveringCardTexture(
         phrase: DhikrPhrase,
         script: MedallionScript,
         showMeaning: Boolean
@@ -283,163 +330,133 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         val key = CacheKey(phrase, script, showMeaning)
         textureCache[key]?.let { return it }
 
-        val size = 512
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val w = 1024
+        val h = 384
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val cx = size * 0.5f
-        val cy = size * 0.5f
-        val outerR = size * 0.465f
+        val cx = w * 0.5f
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val padX = 28f
+        val padTop = 20f
+        val padBot = 34f
+        val cardRect = RectF(padX, padTop, w - padX, h - padBot)
+        val cornerR = 84f
 
-        // 1. Radiant luminous burnished gold coin base disc (matching golden glowing coin in reference!)
-        paint.shader = RadialGradient(
-            cx - size * 0.08f,
-            cy - size * 0.12f,
-            outerR * 1.15f,
-            intArrayOf(0xFFFFF6CE.toInt(), 0xFFF5C963.toInt(), 0xFFD4972C.toInt(), 0xFF9C6614.toInt()),
-            floatArrayOf(0.0f, 0.48f, 0.85f, 1.0f),
-            Shader.TileMode.CLAMP
+        // 1. Subtle soft contact shadow around the card edge for crisp 3D separation in bright daylight
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x360A101D
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(
+            RectF(cardRect.left + 2f, cardRect.top + 8f, cardRect.right + 2f, cardRect.bottom + 10f),
+            cornerR,
+            cornerR,
+            shadowPaint
         )
-        canvas.drawCircle(cx, cy, outerR, paint)
-        paint.shader = null
 
-        // 2. Beveled outer gold rim & recessed inner dark-amber ring
-        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 2. Solid, Clean, Warm Alabaster-Ivory Card Fill (99% opaque — zero muddy transparency!)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, cardRect.top, 0f, cardRect.bottom,
+                0xFFFFFEFA.toInt(),
+                0xFFF6F0E2.toInt(),
+                Shader.TileMode.CLAMP
+            )
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(cardRect, cornerR, cornerR, fillPaint)
+
+        // 3. Clean Warm Gold Outer Border + Subtle Inner Rim
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
+            strokeWidth = 7.5f
+            color = 0xFFD69B2E.toInt()
         }
-        strokePaint.strokeWidth = 10f
-        strokePaint.shader = LinearGradient(
-            0f, 0f, size.toFloat(), size.toFloat(),
-            0xFFFFF3C4.toInt(), 0xFF8C5D14.toInt(), Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, outerR - 5f, strokePaint)
-        strokePaint.shader = null
+        canvas.drawRoundRect(cardRect, cornerR, cornerR, borderPaint)
 
-        // 3. 16-fold Andalusian Islamic geometric star filigree border band
-        val filigreeOuterR = outerR - 14f
-        val filigreeInnerR = outerR - 54f
-        strokePaint.color = 0x996B4208.toInt()
-        strokePaint.strokeWidth = 2.6f
-        canvas.drawCircle(cx, cy, filigreeOuterR, strokePaint)
-        canvas.drawCircle(cx, cy, filigreeInnerR, strokePaint)
-
-        val starPath = Path()
-        val points = 16
-        for (s in 0 until 2) {
-            starPath.reset()
-            val phaseOffset = s * (PI / points)
-            for (i in 0..points) {
-                val a1 = i * (2.0 * PI / points) + phaseOffset
-                val a2 = a1 + (PI / points)
-                val x1 = (cx + cos(a1) * filigreeOuterR).toFloat()
-                val y1 = (cy + sin(a1) * filigreeOuterR).toFloat()
-                val x2 = (cx + cos(a2) * filigreeInnerR).toFloat()
-                val y2 = (cy + sin(a2) * filigreeInnerR).toFloat()
-                if (i == 0) starPath.moveTo(x1, y1) else starPath.lineTo(x1, y1)
-                starPath.lineTo(x2, y2)
-            }
-            starPath.close()
-            strokePaint.color = if (s == 0) 0xAAFFF0B5.toInt() else 0x8875490B.toInt()
-            strokePaint.strokeWidth = if (s == 0) 2.5f else 2.0f
-            canvas.drawPath(starPath, strokePaint)
+        // Small golden anchor diamond at bottom-center where the thin vertical stem joins the card!
+        val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = 0xFFD69B2E.toInt()
         }
-
-        // 4. Radiant Royal Burnished Amber-Bronze Center Plate (looks like pure sculpted 24k gold in ALL 4 zones with >10:1 ivory calligraphy contrast!)
-        val plateR = filigreeInnerR - 3f
-        paint.shader = RadialGradient(
-            cx - 18f, cy - 32f, plateR * 1.22f,
-            intArrayOf(0xFF7D4B0E.toInt(), 0xFF522E06.toInt(), 0xFF331B03.toInt()),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, plateR, paint)
-        paint.shader = null
-
-        strokePaint.color = 0xFFFFEA9F.toInt()
-        strokePaint.strokeWidth = 4.8f
-        canvas.drawCircle(cx, cy, plateR, strokePaint)
-
-        // Inner fine gold hairline ring + 8 delicate cardinal gold star-dots framing the calligraphy
-        strokePaint.color = 0xBBFAD57F.toInt()
-        strokePaint.strokeWidth = 2.0f
-        val innerHairR = plateR - 11f
-        canvas.drawCircle(cx, cy, innerHairR, strokePaint)
-        paint.color = 0xDDFFE89E.toInt()
-        for (k in 0 until 8) {
-            val a = k * (PI / 4.0)
-            val dx = (cx + cos(a) * innerHairR).toFloat()
-            val dy = (cy + sin(a) * innerHairR).toFloat()
-            canvas.drawCircle(dx, dy, if (k % 2 == 0) 4.2f else 2.8f, paint)
+        val notchY = cardRect.bottom
+        val diamond = Path().apply {
+            moveTo(cx, notchY - 10f)
+            lineTo(cx + 12f, notchY + 2f)
+            lineTo(cx, notchY + 14f)
+            lineTo(cx - 12f, notchY + 2f)
+            close()
         }
+        canvas.drawPath(diamond, nodePaint)
 
-        // 5. Extra-Bold, Thick, High-Contrast Ivory-White Arabic + Luminous Gold Transliteration Typography
+        // 4. High-Contrast, Razor-Sharp Typography (Deep Slate-Ink #151D28 on Warm Ivory = >15:1 WCAG AAA contrast!)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            style = Paint.Style.FILL_AND_STROKE
-            strokeJoin = Paint.Join.ROUND
-            isFakeBoldText = true
-            color = 0xFFFFFDF7.toInt()
-            setShadowLayer(8f, 0f, 3f, 0xFF03050F.toInt())
+            style = Paint.Style.FILL
         }
+        val maxTextW = cardRect.width() - 96f
 
         when (script) {
             MedallionScript.ARABIC_AND_TRANSLITERATION -> {
-                // Keep the 3D coin bold, iconic & ultra-legible (Arabic + Transliteration only; clear Meaning sits cleanly on the HUD!)
-                textPaint.color = 0xFFFFFDF7.toInt()
-                textPaint.strokeWidth = 2.8f
+                // Top: Large, commanding Arabic calligraphy
+                textPaint.color = 0xFF141C26.toInt()
                 textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxWidth = plateR * 1.76f, startSize = 88f)
-                val arabicY = cy - 10f
-                canvas.drawText(phrase.arabic, cx, arabicY, textPaint)
+                textPaint.isFakeBoldText = true
+                textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxTextW, startSize = 114f)
+                canvas.drawText(phrase.arabic, cx, cardRect.top + 138f, textPaint)
 
-                // Luminous golden ornamental diamond divider
-                drawOrnamentalDivider(canvas, cx, arabicY + 26f, width = plateR * 1.12f)
+                // Clean minimal hairline divider
+                val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x55C8922A
+                    strokeWidth = 3f
+                }
+                canvas.drawLine(cx - 140f, cardRect.top + 174f, cx + 140f, cardRect.top + 174f, divPaint)
 
-                // Bottom: Extra-bold high-contrast pale-gold uppercase English transliteration
-                textPaint.color = 0xFFFFE590.toInt()
-                textPaint.strokeWidth = 2.0f
+                // Bottom: Crystal-clear, bold English phrase (Title Case for instant human readability!)
+                textPaint.isFakeBoldText = false
+                textPaint.color = 0xFF1C664E.toInt() // Deep calm Oasis Emerald for effortless distinction!
                 textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textPaint.letterSpacing = 0.06f
-                textPaint.textSize = fitTextSize(textPaint, phrase.transliteration.uppercase(), maxWidth = plateR * 1.76f, startSize = 42f)
-                val transY = arabicY + 72f
-                canvas.drawText(phrase.transliteration.uppercase(), cx, transY, textPaint)
-                textPaint.letterSpacing = 0f
+                textPaint.textSize = fitTextSize(textPaint, phrase.displayTitle, maxTextW, startSize = 62f)
+                val engY = if (showMeaning) cardRect.top + 240f else cardRect.top + 258f
+                canvas.drawText(phrase.displayTitle, cx, engY, textPaint)
+
+                if (showMeaning) {
+                    textPaint.color = 0xFF56616E.toInt()
+                    textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 36f)
+                    canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 292f, textPaint)
+                }
             }
 
             MedallionScript.ARABIC_ONLY -> {
-                textPaint.color = 0xFFFFFDF7.toInt()
-                textPaint.strokeWidth = 2.8f
+                textPaint.color = 0xFF141C26.toInt()
                 textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxWidth = plateR * 1.76f, startSize = 94f)
-                val y = if (showMeaning) cy + 4f else cy + 28f
+                textPaint.isFakeBoldText = true
+                textPaint.textSize = fitTextSize(textPaint, phrase.arabic, maxTextW, startSize = 136f)
+                val y = if (showMeaning) cardRect.top + 166f else cardRect.centerY() + 44f
                 canvas.drawText(phrase.arabic, cx, y, textPaint)
+
                 if (showMeaning) {
-                    drawOrnamentalDivider(canvas, cx, y + 26f, width = plateR * 0.96f)
-                    textPaint.color = 0xFFFFE590.toInt()
-                    textPaint.strokeWidth = 0.8f
-                    textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
-                    textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxWidth = plateR * 1.56f, startSize = 24f)
-                    canvas.drawText(phrase.englishMeaning, cx, y + 58f, textPaint)
+                    textPaint.isFakeBoldText = false
+                    textPaint.color = 0xFF4A5562.toInt()
+                    textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 40f)
+                    canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 258f, textPaint)
                 }
             }
 
             MedallionScript.ENGLISH_ONLY -> {
-                textPaint.color = 0xFFFFFDF7.toInt()
-                textPaint.strokeWidth = 2.1f
+                textPaint.color = 0xFF141C26.toInt()
                 textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                textPaint.letterSpacing = 0.06f
-                textPaint.textSize = fitTextSize(textPaint, phrase.transliteration.uppercase(), maxWidth = plateR * 1.76f, startSize = 46f)
-                val y = if (showMeaning) cy - 4f else cy + 16f
-                canvas.drawText(phrase.transliteration.uppercase(), cx, y, textPaint)
-                textPaint.letterSpacing = 0f
+                textPaint.textSize = fitTextSize(textPaint, phrase.displayTitle, maxTextW, startSize = 78f)
+                val y = if (showMeaning) cardRect.top + 154f else cardRect.centerY() + 28f
+                canvas.drawText(phrase.displayTitle, cx, y, textPaint)
+
                 if (showMeaning) {
-                    drawOrnamentalDivider(canvas, cx, y + 24f, width = plateR * 0.96f)
-                    textPaint.color = 0xFFFFE590.toInt()
-                    textPaint.strokeWidth = 0.8f
-                    textPaint.typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
-                    textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxWidth = plateR * 1.56f, startSize = 24f)
-                    canvas.drawText(phrase.englishMeaning, cx, y + 56f, textPaint)
+                    textPaint.color = 0xFF4A5562.toInt()
+                    textPaint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    textPaint.textSize = fitTextSize(textPaint, phrase.englishMeaning, maxTextW, startSize = 42f)
+                    canvas.drawText(phrase.englishMeaning, cx, cardRect.top + 244f, textPaint)
                 }
             }
         }
@@ -450,100 +467,102 @@ class MedallionBillboardRenderer(private val engine: Engine) {
         return tex
     }
 
-    private fun buildShockwaveRingTexture(): Texture {
-        val size = 512
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    /**
+     * Crisp, thin vertical golden stem line with delicate terminal pins connecting the card down to the globe.
+     */
+    private fun buildThinConnectorStemTexture(): Texture {
+        val w = 64
+        val h = 256
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val cx = size * 0.5f
-        val cy = size * 0.5f
+        val cx = w * 0.5f
 
-        // Concentric glowing golden shockwave ring + 16-point Andalusian geometric starburst rays!
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx, cy, size * 0.49f,
-                intArrayOf(
-                    0x00FFE89E,
-                    0x44FFD66B.toInt(),
-                    0xFFFFF6CC.toInt(),
-                    0xCCF4B844.toInt(),
-                    0x00E29D32
-                ),
-                floatArrayOf(0.0f, 0.56f, 0.76f, 0.88f, 1.0f),
+        // Subtle soft golden glow behind the thin line
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x44FFD97D
+            strokeWidth = 14f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(cx, 12f, cx, h - 12f, glowPaint)
+
+        // Crisp thin solid burnished-gold & ivory core line
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 8f, 0f, h - 8f,
+                intArrayOf(0xFFF6D37A.toInt(), 0xFFFFF4CC.toInt(), 0xFFE5AE3E.toInt()),
+                floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
-        }
-        canvas.drawCircle(cx, cy, size * 0.49f, ringPaint)
-
-        val starStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeWidth = 5.5f
             style = Paint.Style.STROKE
-            strokeWidth = 3.6f
-            color = 0xEEFFF5C8.toInt()
+            strokeCap = Paint.Cap.ROUND
         }
-        val starPath = Path()
-        val pts = 16
-        val rOut = size * 0.44f
-        val rIn = size * 0.31f
-        for (i in 0 until pts) {
-            val a1 = i * (2.0 * PI / pts)
-            val a2 = a1 + (PI / pts)
-            val x1 = (cx + cos(a1) * rOut).toFloat()
-            val y1 = (cy + sin(a1) * rOut).toFloat()
-            val x2 = (cx + cos(a2) * rIn).toFloat()
-            val y2 = (cy + sin(a2) * rIn).toFloat()
-            if (i == 0) starPath.moveTo(x1, y1) else starPath.lineTo(x1, y1)
-            starPath.lineTo(x2, y2)
-        }
-        starPath.close()
-        canvas.drawPath(starPath, starStroke)
+        canvas.drawLine(cx, 10f, cx, h - 10f, corePaint)
 
-        // Luminous cardinal sparkle diamonds around the shockwave perimeter
+        // Tiny crisp connection pearls at top (card base) and bottom (globe crown)
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFAEA.toInt()
+            color = 0xFFFFF2C2.toInt()
             style = Paint.Style.FILL
         }
-        for (i in 0 until pts) {
-            val a = i * (2.0 * PI / pts)
-            val px = (cx + cos(a) * (size * 0.455f)).toFloat()
-            val py = (cy + sin(a) * (size * 0.455f)).toFloat()
-            canvas.drawCircle(px, py, if (i % 2 == 0) 5.5f else 3.2f, dotPaint)
-        }
+        canvas.drawCircle(cx, 12f, 7f, dotPaint)
+        canvas.drawCircle(cx, h - 12f, 8.5f, dotPaint)
 
         val tex = uploadBitmapToTexture(bmp)
         bmp.recycle()
         return tex
     }
 
-    private fun buildHaloTexture(): Texture {
+    /**
+     * Pure, smooth, tight radial golden aura hugging the tiny 3D globe (ZERO random dots!).
+     */
+    private fun buildTightGlobeAuraTexture(): Texture {
         val size = 256
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val cx = size * 0.5f
-        val cy = size * 0.5f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = RadialGradient(
-            cx, cy, size * 0.5f,
-            intArrayOf(
-                0xDDFFE999.toInt(),
-                0x88F5BE58.toInt(),
-                0x28E29D32.toInt(),
-                0x00E29D32
-            ),
-            floatArrayOf(0.18f, 0.45f, 0.76f, 1.0f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, size * 0.5f, paint)
-        paint.shader = null
-
-        // Delicate warm golden sparkle motes around the medallion halo (matching concept art!)
-        paint.color = 0xCCFFF4C8.toInt()
-        val moteAngles = floatArrayOf(0.3f, 0.95f, 1.65f, 2.3f, 3.05f, 3.8f, 4.55f, 5.25f, 5.9f)
-        val moteRadii = floatArrayOf(0.33f, 0.38f, 0.35f, 0.41f, 0.34f, 0.39f, 0.36f, 0.42f, 0.35f)
-        for (i in moteAngles.indices) {
-            val mx = cx + cos(moteAngles[i]) * size * moteRadii[i]
-            val my = cy + sin(moteAngles[i]) * size * moteRadii[i]
-            canvas.drawCircle(mx, my, if (i % 2 == 0) 3.2f else 2.2f, paint)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cx, size * 0.48f,
+                intArrayOf(
+                    0xEEFFF2B8.toInt(),
+                    0x88F2BC4E.toInt(),
+                    0x1EE09A28,
+                    0x00000000
+                ),
+                floatArrayOf(0.0f, 0.36f, 0.72f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
         }
+        canvas.drawCircle(cx, cx, size * 0.48f, paint)
+        val tex = uploadBitmapToTexture(bmp)
+        bmp.recycle()
+        return tex
+    }
 
+    /**
+     * Clean, minimal concentric golden ripple ring when the runner strikes a golden globe.
+     */
+    private fun buildCleanImpactRippleTexture(): Texture {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cx = size * 0.5f
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cx, size * 0.48f,
+                intArrayOf(
+                    0x00FFE89E,
+                    0x18FFD66B,
+                    0xEEFFF6CC.toInt(),
+                    0x88F0B43C.toInt(),
+                    0x00000000
+                ),
+                floatArrayOf(0.0f, 0.64f, 0.80f, 0.90f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(cx, cx, size * 0.48f, ringPaint)
         val tex = uploadBitmapToTexture(bmp)
         bmp.recycle()
         return tex
@@ -578,41 +597,22 @@ class MedallionBillboardRenderer(private val engine: Engine) {
     private fun fitTextSize(paint: Paint, text: String, maxWidth: Float, startSize: Float): Float {
         var sz = startSize
         paint.textSize = sz
-        while (sz > 15f && paint.measureText(text) > maxWidth) {
-            sz -= 1.5f
+        while (sz > 22f && paint.measureText(text) > maxWidth) {
+            sz -= 2.0f
             paint.textSize = sz
         }
         return sz
     }
 
-    private fun drawOrnamentalDivider(canvas: Canvas, cx: Float, y: Float, width: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCCE8C36A.toInt()
-            strokeWidth = 2.4f
-            style = Paint.Style.STROKE
-        }
-        val half = width * 0.5f
-        canvas.drawLine(cx - half, y, cx - 10f, y, p)
-        canvas.drawLine(cx + 10f, y, cx + half, y, p)
-        val diamond = Path().apply {
-            moveTo(cx, y - 5.5f)
-            lineTo(cx + 6.5f, y)
-            lineTo(cx, y + 5.5f)
-            lineTo(cx - 6.5f, y)
-            close()
-        }
-        p.style = Paint.Style.FILL
-        canvas.drawPath(diamond, p)
-    }
-
     fun destroy() {
         textureCache.values.forEach { engine.destroyTexture(it) }
         textureCache.clear()
-        engine.destroyTexture(haloTexture)
+        engine.destroyTexture(globeAuraTexture)
+        engine.destroyTexture(stemTexture)
         engine.destroyTexture(shockwaveTexture)
         engine.destroyVertexBuffer(quadVertexBuffer)
         engine.destroyIndexBuffer(quadIndexBuffer)
-        engine.destroyMaterial(discMaterial)
+        engine.destroyMaterial(cardMaterial)
         engine.destroyMaterial(haloMaterial)
         MaterialBuilder.shutdown()
     }

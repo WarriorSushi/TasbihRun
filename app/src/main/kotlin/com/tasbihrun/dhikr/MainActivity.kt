@@ -1,5 +1,6 @@
 package com.tasbihrun.dhikr
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.tasbihrun.dhikr.domain.AppDestination
 import com.tasbihrun.dhikr.domain.DhikrPhrase
 import com.tasbihrun.dhikr.domain.RunMode
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         handleDebugLaunchIntent(intent)
 
@@ -137,6 +141,17 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
     val medallionHitCounter by viewModel.medallionHitCounter.collectAsState()
     val completionSummary by viewModel.completionSummary.collectAsState()
     val leapTrigger by viewModel.leapTriggerCounter.collectAsState()
+    val latestFlickSpeed by viewModel.latestFlickSpeedFactor.collectAsState()
+
+    val hostView = LocalView.current
+    val useDarkStatusIcons = !showOnboarding &&
+        (destination == AppDestination.PROGRESS_STREAKS || destination == AppDestination.SETTINGS)
+    SideEffect {
+        val window = (hostView.context as? Activity)?.window ?: return@SideEffect
+        val insetsController = WindowCompat.getInsetsController(window, hostView)
+        insetsController.isAppearanceLightStatusBars = useDarkStatusIcons
+        insetsController.isAppearanceLightNavigationBars = destination != AppDestination.ACTIVE_RUN
+    }
 
     var showHomeConfirm by remember { mutableStateOf(false) }
 
@@ -156,7 +171,7 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
 
     LaunchedEffect(leapTrigger) {
         if (leapTrigger > 0L) {
-            filamentController.triggerBeadLeap()
+            filamentController.triggerBeadLeap(latestFlickSpeed)
         }
     }
 
@@ -327,8 +342,13 @@ private fun TasbihRunRoot(viewModel: TasbihViewModel) {
                             tapToAdvanceEnabled = settings.tapToAdvanceEnabled,
                             canAdvanceNow = { viewModel.canAdvanceBeadNow() },
                             cooldownFractionRemaining = { viewModel.cooldownFractionRemaining() },
-                            onDragTick = { frac -> viewModel.onBeadDragTick(frac) },
-                            onBeadAdvanced = { viewModel.onBeadAdvanced() }
+                            onDragMotion = { frac, vel ->
+                                viewModel.onBeadDragTick(frac)
+                                filamentController.onBeadDragMotion(frac, vel)
+                            },
+                            onBeadAdvanced = { speedFactor ->
+                                viewModel.onBeadAdvanced(speedFactor)
+                            }
                         )
                     }
                 }

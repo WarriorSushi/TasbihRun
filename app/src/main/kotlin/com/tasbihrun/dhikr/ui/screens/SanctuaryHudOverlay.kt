@@ -1,10 +1,7 @@
 package com.tasbihrun.dhikr.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,22 +15,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,21 +43,17 @@ import com.tasbihrun.dhikr.domain.PlantedSanctuaryItem
 import com.tasbihrun.dhikr.domain.RunMode
 import com.tasbihrun.dhikr.domain.SanctuaryAtmosphere
 import com.tasbihrun.dhikr.domain.SanctuaryItemType
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.draw.clip
-import com.tasbihrun.dhikr.ui.theme.FajrGold
-import com.tasbihrun.dhikr.ui.theme.FajrGoldBorder
-import com.tasbihrun.dhikr.ui.theme.FajrGoldBright
-import com.tasbihrun.dhikr.ui.theme.OasisEmeraldLight
-import com.tasbihrun.dhikr.ui.theme.TravertineIvory
-import com.tasbihrun.dhikr.ui.theme.TravertineSubtle
-import com.tasbihrun.dhikr.ui.theme.TwilightGlassCard
-import com.tasbihrun.dhikr.ui.theme.TwilightIndigoDeep
+import com.tasbihrun.dhikr.ui.theme.EmeraldBorder
+import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
+import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
+import com.tasbihrun.dhikr.ui.theme.InkPrimary
+import com.tasbihrun.dhikr.ui.theme.InkSecondary
+import com.tasbihrun.dhikr.ui.theme.PureCardWhite
+import com.tasbihrun.dhikr.ui.theme.StoneBorder
+import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
 
 /**
- * Floating translucent HUD overlay over the interactive 3D Personal Sanctuary oasis viewer.
+ * Clean, Solid, High-Legibility HUD over the interactive 3D My Oasis (Personal Sanctuary) viewer.
  */
 @Composable
 fun SanctuaryHudOverlay(
@@ -74,134 +70,140 @@ fun SanctuaryHudOverlay(
     val bloomFraction = (plantedItems.size.toFloat() / maxSlots.toFloat()).coerceIn(0f, 1f)
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Subtle top gradient scrim for legible header
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xBA0E1428), Color.Transparent)
-                    )
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Sanctuary Header
-            Row(
+            // Top Solid Header Pill + Atmosphere Chips (100% readable against Dawn, Sunrise & Night skies!)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "PRIVATE OASIS",
-                        color = FajrGold,
-                        fontSize = 11.sp,
-                        letterSpacing = 2.0.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Personal Sanctuary",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TravertineIvory
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 4.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = PureCardWhite,
+                        shadowElevation = 3.dp,
+                        border = BorderStroke(1.dp, StoneBorder)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.TouchApp,
-                            contentDescription = null,
-                            tint = FajrGoldBright,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Drag to orbit · Pinch to zoom",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TravertineIvory.copy(alpha = 0.85f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "My Oasis",
+                                    color = InkPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TouchApp,
+                                        contentDescription = null,
+                                        tint = EmeraldBrand,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Drag to look around · Pinch to zoom",
+                                        color = InkSecondary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // Live 3D Atmosphere Switcher (Golden Dawn · Fajr Sunrise · Starlit Night)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SanctuaryAtmosphere.entries.forEach { atm ->
-                            val selected = atm == atmosphere
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectAtmosphere(atm) },
-                                label = { Text(atm.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = FajrGold,
-                                    selectedLabelColor = TwilightIndigoDeep,
-                                    containerColor = TwilightGlassCard,
-                                    labelColor = TravertineIvory
-                                ),
-                                border = BorderStroke(0.7.dp, FajrGoldBorder)
+                    Surface(
+                        shape = CircleShape,
+                        color = PureCardWhite,
+                        shadowElevation = 3.dp,
+                        border = BorderStroke(1.dp, StoneBorder),
+                        onClick = onOpenHadith,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = "Hadith & Meaning",
+                                tint = EmeraldBrand,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
-                IconButton(
-                    onClick = onOpenHadith,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(TwilightGlassCard, CircleShape)
-                        .border(0.9.dp, FajrGoldBorder, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MenuBook,
-                        contentDescription = "Authentic Hadith & Meaning",
-                        tint = FajrGoldBright,
-                        modifier = Modifier.size(20.dp)
-                    )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SanctuaryAtmosphere.entries.forEach { atm ->
+                        val selected = atm == atmosphere
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectAtmosphere(atm) },
+                            label = {
+                                Text(
+                                    text = atm.label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldBrand,
+                                selectedLabelColor = Color.White,
+                                containerColor = PureCardWhite,
+                                labelColor = InkPrimary
+                            ),
+                            border = BorderStroke(1.dp, if (selected) EmeraldBrand else StoneBorder)
+                        )
+                    }
                 }
             }
 
-            // Bottom Sanctuary Legend Card + Bottom Nav
+            // Bottom Solid Oasis Growth Card + Bottom Nav
             Column {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = TwilightGlassCard,
-                    border = BorderStroke(0.9.dp, FajrGoldBorder),
+                    shape = RoundedCornerShape(22.dp),
+                    color = PureCardWhite,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, StoneBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(15.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "OASIS BLOOM",
-                                color = FajrGold,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = "YOUR OASIS GARDEN",
+                                color = InkSecondary,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 1.2.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${plantedItems.size} / $maxSlots courtyard gifts",
-                                color = OasisEmeraldLight,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                text = "${plantedItems.size} / $maxSlots planted",
+                                color = EmeraldBrand,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         LinearProgressIndicator(
                             progress = { bloomFraction.coerceAtLeast(0.04f) },
-                            color = OasisEmeraldLight,
-                            trackColor = Color(0x441F2B4E),
+                            color = EmeraldBrand,
+                            trackColor = StoneSurfaceSubtle,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(5.dp)
@@ -211,9 +213,9 @@ fun SanctuaryHudOverlay(
 
                         if (plantedItems.isEmpty()) {
                             Text(
-                                text = "Complete any Sunnah run to plant your first palm, fountain, or lantern.",
+                                text = "Finish any dhikr session to plant your first date palm, fountain, or lantern here.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TravertineIvory
+                                color = InkSecondary
                             )
                         } else {
                             Row(
@@ -227,12 +229,13 @@ fun SanctuaryHudOverlay(
                                     if (cnt > 0) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = Color(0x552B7A62),
-                                            border = BorderStroke(0.8.dp, OasisEmeraldLight.copy(alpha = 0.5f))
+                                            color = EmeraldSoft,
+                                            border = BorderStroke(1.dp, EmeraldBorder)
                                         ) {
                                             Text(
                                                 text = "$cnt× ${type.label}",
-                                                color = TravertineIvory,
+                                                color = EmeraldBrand,
+                                                fontWeight = FontWeight.SemiBold,
                                                 fontSize = 12.sp,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                             )
@@ -242,14 +245,14 @@ fun SanctuaryHudOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = { onStartPlantGardenRun(RunMode.PLANT_GARDEN_33) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = FajrGold,
-                                contentColor = TwilightIndigoDeep
+                                containerColor = EmeraldBrand,
+                                contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(46.dp)
@@ -257,9 +260,9 @@ fun SanctuaryHudOverlay(
                             Icon(Icons.Rounded.Park, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Plant a Garden · 33× Dhikr Run",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
+                                text = "Grow Oasis · 33-Bead Session",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
                                 maxLines = 1
                             )
                         }

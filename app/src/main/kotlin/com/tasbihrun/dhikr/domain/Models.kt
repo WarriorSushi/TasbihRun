@@ -291,9 +291,9 @@ enum class RecitationPace(
     val subtitle: String,
     val cooldownMs: Long
 ) {
-    UNHURRIED("Unhurried", "~1.5s per bead", 1500L),
-    NATURAL("Natural", "~1.0s per bead", 1000L),
-    BRISK("Brisk", "~0.6s per bead", 600L)
+    UNHURRIED("Calm", "Gentle pace", 1500L),
+    NATURAL("Natural", "Responsive flow", 360L),
+    BRISK("Fast", "Quick sprint", 180L)
 }
 
 enum class SanctuaryItemType(

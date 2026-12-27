@@ -45,24 +45,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tasbihrun.dhikr.ui.theme.DawnApricot
-import com.tasbihrun.dhikr.ui.theme.FajrGold
-import com.tasbihrun.dhikr.ui.theme.FajrGoldBorder
-import com.tasbihrun.dhikr.ui.theme.FajrGoldBright
-import com.tasbihrun.dhikr.ui.theme.OasisEmerald
-import com.tasbihrun.dhikr.ui.theme.OasisEmeraldLight
-import com.tasbihrun.dhikr.ui.theme.TravertineIvory
-import com.tasbihrun.dhikr.ui.theme.TravertineSubtle
-import com.tasbihrun.dhikr.ui.theme.TwilightGlassCard
-import com.tasbihrun.dhikr.ui.theme.TwilightGlassStrong
-import com.tasbihrun.dhikr.ui.theme.TwilightIndigoDeep
-import com.tasbihrun.dhikr.ui.theme.TwilightIndigoElevated
+import com.tasbihrun.dhikr.ui.theme.AmberBorder
+import com.tasbihrun.dhikr.ui.theme.AmberGold
+import com.tasbihrun.dhikr.ui.theme.AmberSoft
+import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
+import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
+import com.tasbihrun.dhikr.ui.theme.InkPrimary
+import com.tasbihrun.dhikr.ui.theme.InkSecondary
+import com.tasbihrun.dhikr.ui.theme.PureCardWhite
+import com.tasbihrun.dhikr.ui.theme.StoneBorder
+import com.tasbihrun.dhikr.ui.theme.StoneDivider
+import com.tasbihrun.dhikr.ui.theme.StoneSurfaceSubtle
 
 const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/warriorsushi"
 const val PRIVACY_POLICY_URL = "https://altcorp.in/tasbihrun/privacy.html"
@@ -98,8 +96,7 @@ fun openOnlinePrivacyPolicy(context: Context) {
 }
 
 /**
- * Classy, warm, understated support card for Settings and the bottom of Courtyard Home.
- * Never flashy, never guilt-tripping — communicates warmth and independence.
+ * Classy, warm, 100% solid minimal support card for Settings and the bottom of Home.
  */
 @Composable
 fun TastefulSupportCard(
@@ -108,22 +105,13 @@ fun TastefulSupportCard(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = TwilightGlassCard,
-        border = BorderStroke(0.95.dp, FajrGoldBorder),
+        color = PureCardWhite,
+        border = BorderStroke(1.dp, AmberBorder),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0x22E5BA63),
-                            Color.Transparent,
-                            Color(0x18E9A874)
-                        )
-                    )
-                )
                 .padding(16.dp)
         ) {
             Row(
@@ -134,43 +122,39 @@ fun TastefulSupportCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(FajrGoldBright.copy(alpha = 0.28f), Color(0xFF15203F))
-                            )
-                        ),
+                        .background(AmberSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LocalCafe,
                         contentDescription = null,
-                        tint = FajrGoldBright,
+                        tint = AmberGold,
                         modifier = Modifier.size(21.dp)
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "INDEPENDENT & AD-FREE FOREVER",
-                        color = FajrGold,
+                        text = "AD-FREE & INDEPENDENT",
+                        color = AmberGold,
                         fontSize = 10.sp,
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.SemiBold
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Support Tasbih Run",
                         style = MaterialTheme.typography.titleMedium,
-                        color = TravertineIvory,
-                        fontWeight = FontWeight.SemiBold
+                        color = InkPrimary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Every mode and oasis gift is 100% free with zero ads and zero tracking. If Tasbih Run brings calm to your day, an optional coffee helps support future updates.",
+                text = "Every session and oasis tree is 100% free with zero ads and zero tracking. If Tasbih Run brings calm to your day, an optional coffee helps support future updates.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TravertineSubtle,
+                color = InkSecondary,
                 lineHeight = 19.sp
             )
 
@@ -181,17 +165,17 @@ fun TastefulSupportCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "100% optional · Always free",
-                    color = OasisEmeraldLight.copy(alpha = 0.90f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    text = "Optional · Always free",
+                    color = EmeraldBrand,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
 
                 Button(
                     onClick = onSupportClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = FajrGold,
-                        contentColor = TwilightIndigoDeep
+                        containerColor = AmberGold,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.height(38.dp)
@@ -214,8 +198,7 @@ fun TastefulSupportCard(
 }
 
 /**
- * Respectful, warm, once-every-30-days appreciation popup.
- * Never interrupts an active run and gives equal dignity to "Continue Enjoying Free".
+ * Respectful, warm, once-every-30-days appreciation popup — clean solid card.
  */
 @Composable
 fun MonthlySupportDialog(
@@ -226,7 +209,7 @@ fun MonthlySupportDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xC2060A18))
+            .background(Color(0x880B101B))
             .clickable(onClick = onDismiss)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -234,9 +217,10 @@ fun MonthlySupportDialog(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = TwilightGlassStrong,
-            border = BorderStroke(1.1.dp, FajrGoldBorder),
+            shape = RoundedCornerShape(24.dp),
+            color = PureCardWhite,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, StoneBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = false) {}
@@ -245,28 +229,19 @@ fun MonthlySupportDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x26E5BA63), Color.Transparent)
-                        )
-                    )
                     .padding(horizontal = 24.dp, vertical = 24.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(DawnApricot.copy(alpha = 0.34f), Color(0xFF141E3C))
-                            )
-                        ),
+                        .background(AmberSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LocalCafe,
                         contentDescription = null,
-                        tint = FajrGoldBright,
+                        tint = AmberGold,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -274,23 +249,23 @@ fun MonthlySupportDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "A QUIET MONTHLY NOTE",
-                    color = FajrGold,
+                    color = AmberGold,
                     fontSize = 10.5.sp,
-                    letterSpacing = 2.0.sp,
-                    fontWeight = FontWeight.SemiBold
+                    letterSpacing = 1.6.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Still Ad-Free. Always Yours.",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = TravertineIvory,
+                    color = InkPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "We never charge for Tasbih Run — no ads, no subscriptions, and no locked modes. If this sanctuary has brought peace to your month, an optional coffee helps keep independent development thriving.",
+                    text = "We never charge for Tasbih Run — no ads, no subscriptions, and no locked modes. If this app has brought calm to your month, an optional coffee helps keep independent development going.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TravertineSubtle,
+                    color = InkSecondary,
                     textAlign = TextAlign.Center,
                     lineHeight = 20.sp
                 )
@@ -300,8 +275,8 @@ fun MonthlySupportDialog(
                 Button(
                     onClick = onSupportClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = FajrGold,
-                        contentColor = TwilightIndigoDeep
+                        containerColor = AmberGold,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -317,7 +292,7 @@ fun MonthlySupportDialog(
 
                 OutlinedButton(
                     onClick = onDismiss,
-                    border = BorderStroke(0.9.dp, FajrGoldBorder.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, StoneBorder),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -326,11 +301,11 @@ fun MonthlySupportDialog(
                     Icon(
                         Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
-                        tint = OasisEmeraldLight,
+                        tint = EmeraldBrand,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Continue Enjoying Free", color = TravertineIvory, fontSize = 13.5.sp)
+                    Text("Continue Enjoying Free", color = InkPrimary, fontSize = 13.5.sp)
                 }
             }
         }
@@ -349,7 +324,7 @@ fun PrivacyPolicyDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xC8060A18))
+            .background(Color(0x880B101B))
             .clickable(onClick = onDismiss)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -357,9 +332,10 @@ fun PrivacyPolicyDialog(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = TwilightGlassStrong,
-            border = BorderStroke(1.1.dp, FajrGoldBorder),
+            shape = RoundedCornerShape(24.dp),
+            color = PureCardWhite,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, StoneBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = false) {}
@@ -380,13 +356,13 @@ fun PrivacyPolicyDialog(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(OasisEmerald.copy(alpha = 0.28f)),
+                                .background(EmeraldSoft),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.Shield,
                                 contentDescription = null,
-                                tint = OasisEmeraldLight,
+                                tint = EmeraldBrand,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -394,15 +370,15 @@ fun PrivacyPolicyDialog(
                         Column {
                             Text(
                                 text = "PRIVACY POLICY",
-                                color = FajrGold,
+                                color = EmeraldBrand,
                                 fontSize = 10.sp,
-                                letterSpacing = 1.6.sp,
-                                fontWeight = FontWeight.SemiBold
+                                letterSpacing = 1.4.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "Tasbih Run · AltCorp",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = TravertineIvory
+                                color = InkPrimary
                             )
                         }
                     }
@@ -412,12 +388,12 @@ fun PrivacyPolicyDialog(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(TwilightIndigoElevated)
+                            .background(StoneSurfaceSubtle)
                     ) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = "Close Privacy Policy",
-                            tint = TravertineIvory,
+                            tint = InkPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -426,13 +402,13 @@ fun PrivacyPolicyDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Last Updated: December 27, 2026",
-                    color = OasisEmeraldLight,
+                    color = EmeraldBrand,
                     fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = FajrGoldBorder.copy(alpha = 0.45f))
+                HorizontalDivider(color = StoneDivider)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 PolicySectionBlock(
@@ -468,7 +444,7 @@ fun PrivacyPolicyDialog(
 
                 OutlinedButton(
                     onClick = onOpenOnlineClick,
-                    border = BorderStroke(0.9.dp, FajrGoldBorder),
+                    border = BorderStroke(1.dp, StoneBorder),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -477,11 +453,11 @@ fun PrivacyPolicyDialog(
                     Icon(
                         Icons.Rounded.OpenInNew,
                         contentDescription = null,
-                        tint = FajrGoldBright,
+                        tint = EmeraldBrand,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Online at altcorp.in", color = TravertineIvory, fontSize = 13.sp)
+                    Text("View Online at altcorp.in", color = InkPrimary, fontSize = 13.sp)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -489,8 +465,8 @@ fun PrivacyPolicyDialog(
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = FajrGold,
-                        contentColor = TwilightIndigoDeep
+                        containerColor = EmeraldBrand,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -512,14 +488,14 @@ private fun PolicySectionBlock(
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
         Text(
             text = heading,
-            color = FajrGoldBright,
-            fontWeight = FontWeight.SemiBold,
+            color = InkPrimary,
+            fontWeight = FontWeight.Bold,
             fontSize = 13.5.sp
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = body,
-            color = TravertineSubtle,
+            color = InkSecondary,
             fontSize = 12.5.sp,
             lineHeight = 18.5.sp
         )

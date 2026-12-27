@@ -1,5 +1,6 @@
 package com.tasbihrun.dhikr.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -49,8 +50,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.tasbihrun.dhikr.domain.BeadMaterial
 import com.tasbihrun.dhikr.domain.BeadPosition
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 private class DepartingBeadAnim(
     val id: Long,
@@ -58,14 +62,9 @@ private class DepartingBeadAnim(
 )
 
 /**
- * Signature Tactile Physical Rosary / Tasbih Control on a Vertical Braided Silk Cord.
- *
- * Authentic rosary motion:
- * - Primary gesture: Push / slide / flick the resting bead upward along the golden cord.
- * - As the current bead moves up, the NEXT bead immediately eases in from the bottom of the screen!
- * - On release/flick (or optional tap), the moved bead eases out slowly and gracefully all the way
- *   upward off the top of the screen while the incoming bead eases smoothly into the resting detent —
- *   so TWO beads are clearly visible travelling on the rosary cord at the same time!
+ * Tactile Single-Bead Tasbih Cord with Real Thumb-Velocity Sensing:
+ * - Moving the bead gently drives a calm jog toward the next golden globe.
+ * - Flicking the bead fast drives an energetic sprint toward the next golden globe!
  */
 @Composable
 fun SingleBeadTasbihWidget(
@@ -74,16 +73,14 @@ fun SingleBeadTasbihWidget(
     tapToAdvanceEnabled: Boolean,
     canAdvanceNow: () -> Boolean,
     cooldownFractionRemaining: () -> Float,
-    onDragTick: (Float) -> Unit,
-    onBeadAdvanced: () -> Unit,
+    onDragMotion: (fraction: Float, velocityNorm: Float) -> Unit,
+    onBeadAdvanced: (flickSpeedFactor: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    // 0f = resting detent on lower third; >0f = dragged upward; <0f = rising up from below bottom edge!
     val activeBeadOffset = remember { Animatable(0f) }
-    // Independent departing beads gliding slowly upward off the top of the screen!
     val departingBeads = remember { mutableStateListOf<DepartingBeadAnim>() }
     val topPassFlash = remember { Animatable(0f) }
 
@@ -91,31 +88,36 @@ fun SingleBeadTasbihWidget(
     var isAdvancingHandOff by remember { mutableIntStateOf(0) }
     var rawDragPx by remember { mutableFloatStateOf(0f) }
     var lastDetentBucket by remember { mutableIntStateOf(0) }
-    // Input buffer (~260ms): stores an early swipe so the instant recitation cooldown ends, the bead leaps seamlessly!
     var bufferedSwipeUptimeMs by remember { mutableLongStateOf(0L) }
+    var lastTapUptimeMs by remember { mutableLongStateOf(0L) }
 
-    val maxTravelPx = with(density) { 150.dp.toPx() }
-    val flickVelocityThreshold = with(density) { -420.dp.toPx() }
+    val maxTravelPx = with(density) { 148.dp.toPx() }
+    val flickVelocityThreshold = with(density) { -380.dp.toPx() }
+    val sprintFlickPxPerSec = with(density) { 1750.dp.toPx() }
     val gentleEaseOut = remember { CubicBezierEasing(0.18f, 0.85f, 0.30f, 1.0f) }
     val gentleEaseIn = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "tasbihChevronPulse")
     val idleGlow by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.60f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1700, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "chevronGlow"
     )
 
-    fun launchBeadAdvance(startSlideFraction: Float) {
+    fun launchBeadAdvance(startSlideFraction: Float, flickSpeedFactor: Float) {
         if (isAdvancingHandOff != 0) return
         isAdvancingHandOff = 1
-        onBeadAdvanced()
+        val clampedSpeed = flickSpeedFactor.coerceIn(0.10f, 1.0f)
+        onBeadAdvanced(clampedSpeed)
 
-        // 1. Spawn the moved bead into the independent departing queue so it eases out SLOWLY all the way off-screen!
+        // Faster bead flicks also glide the departing & incoming beads snappier so the cord matches your finger!
+        val departMs = (680 - (clampedSpeed * 280).toInt()).coerceIn(360, 700)
+        val arriveMs = (560 - (clampedSpeed * 240).toInt()).coerceIn(280, 580)
+
         val dep = DepartingBeadAnim(
             id = (nextDepartId++).toLong(),
             progress = Animatable(startSlideFraction.coerceAtLeast(0.05f))
@@ -124,26 +126,23 @@ fun SingleBeadTasbihWidget(
 
         scope.launch {
             dep.progress.animateTo(
-                targetValue = 1.0f, // 0f = restBeadY -> 1.0f = just ~56dp above the top cord chevron line, fading away cleanly!
-                animationSpec = tween(durationMillis = 740, easing = gentleEaseOut)
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = departMs, easing = gentleEaseOut)
             )
             departingBeads.remove(dep)
         }
 
         scope.launch {
             topPassFlash.snapTo(1f)
-            topPassFlash.animateTo(0f, animationSpec = tween(durationMillis = 520))
+            topPassFlash.animateTo(0f, animationSpec = tween(durationMillis = 440))
         }
 
-        // 2. Simultaneously ease the NEXT bead smoothly in from below the bottom edge of the screen!
-        // Departing bead glides past the top line & fades smoothly right above it (never climbing to top screen border)
-        // while the incoming bead rises from below -> TWO beads clearly visible together on the rosary cord!
         scope.launch {
-            val startFromBottom = (-1.15f + startSlideFraction * 0.40f).coerceIn(-1.15f, -0.50f)
+            val startFromBottom = (-1.12f + startSlideFraction * 0.40f).coerceIn(-1.12f, -0.48f)
             activeBeadOffset.snapTo(startFromBottom)
             activeBeadOffset.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 640, easing = gentleEaseIn)
+                animationSpec = tween(durationMillis = arriveMs, easing = gentleEaseIn)
             )
             isAdvancingHandOff = 0
         }
@@ -163,38 +162,33 @@ fun SingleBeadTasbihWidget(
     ) {
         val velocityTracker = remember { VelocityTracker() }
 
-        // Full-height non-clipped visual canvas so departing rosary beads visibly ease ALL the way off the top of the screen,
-        // while keeping gesture hit-testing restricted cleanly to the lower rosary touch zone!
         Box(
             modifier = Modifier
                 .width(108.dp)
                 .fillMaxSize(),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Canvas(
-                modifier = Modifier.fillMaxSize()
-            ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
-                val cordTopY = size.height - 252.dp.toPx()
+                val cordTopY = size.height - 250.dp.toPx()
                 val cordBottomY = size.height
                 val restBeadY = size.height - 88.dp.toPx()
-                val dragTravelPx = 152.dp.toPx()
+                val dragTravelPx = 150.dp.toPx()
                 val beadRadius = 26.dp.toPx()
-                // Departing bead fades cleanly right above the top chevron line (NEVER climbs to the top border of the screen!)
-                val fadeExitEndY = cordTopY - 56.dp.toPx()
+                val fadeExitEndY = cordTopY - 54.dp.toPx()
 
-                // 1. Subtle ambient shadow behind the vertical braided golden rosary cord
+                // Soft cord shadow
                 drawLine(
                     color = Color(0x55060913),
                     start = Offset(cx, cordTopY + 4.dp.toPx()),
                     end = Offset(cx, cordBottomY),
-                    strokeWidth = 6.5.dp.toPx(),
+                    strokeWidth = 6.2.dp.toPx(),
                     cap = StrokeCap.Round
                 )
 
-                // 2. Braided Golden Silk Vertical Cord (extending seamlessly down to bottom & fading softly upward!)
+                // Golden braided silk vertical cord
                 val cordWidth = 3.4.dp.toPx()
-                val cordFadeTop = (cordTopY - 120.dp.toPx()).coerceAtLeast(0f)
+                val cordFadeTop = (cordTopY - 110.dp.toPx()).coerceAtLeast(0f)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -212,47 +206,19 @@ fun SingleBeadTasbihWidget(
                     cornerRadius = CornerRadius(cordWidth * 0.5f, cordWidth * 0.5f)
                 )
 
-                // Diagonal silk braid twist notches along the main lower cord
-                val twistStep = 7.dp.toPx()
-                var ty = cordTopY + 8.dp.toPx()
-                while (ty < cordBottomY - 4.dp.toPx()) {
-                    drawLine(
-                        color = Color(0x4D4B3108),
-                        start = Offset(cx - cordWidth * 0.45f, ty),
-                        end = Offset(cx + cordWidth * 0.45f, ty + 2.5.dp.toPx()),
-                        strokeWidth = 1.1.dp.toPx()
-                    )
-                    ty += twistStep
-                }
-
-                // 3. Upward Glowing Golden Chevron (`⌃`) cue on the cord
                 val chevronY = cordTopY - 2.dp.toPx()
                 val chevronW = 11.dp.toPx()
                 val chevronH = 8.dp.toPx()
                 val flash = topPassFlash.value
-                val glowAlpha = (0.45f * idleGlow + 0.55f * flash).coerceIn(0f, 1f)
+                val glowAlpha = (0.50f * idleGlow + 0.50f * flash).coerceIn(0f, 1f)
 
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFFFE599).copy(alpha = 0.45f * glowAlpha),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx, chevronY + 3.dp.toPx()),
-                        radius = 24.dp.toPx() * (1f + 0.45f * flash)
-                    ),
-                    radius = 24.dp.toPx() * (1f + 0.45f * flash),
-                    center = Offset(cx, chevronY + 3.dp.toPx())
-                )
-
-                // Expanding tactile golden resonance ring when a bead clicks off the top detent!
                 if (flash > 0.02f) {
                     val expand = 1f - flash
                     drawCircle(
                         color = Color(0xFFFFECB3).copy(alpha = 0.72f * flash),
-                        radius = (12f + expand * 34f).dp.toPx(),
+                        radius = (12f + expand * 30f).dp.toPx(),
                         center = Offset(cx, chevronY + 2.dp.toPx()),
-                        style = Stroke(width = (2.2f * flash).dp.toPx())
+                        style = Stroke(width = (2.0f * flash).dp.toPx())
                     )
                 }
 
@@ -263,7 +229,7 @@ fun SingleBeadTasbihWidget(
                 }
                 drawPath(
                     path = chevronPath,
-                    color = Color(0xFFFFE8A6).copy(alpha = (0.72f + 0.28f * glowAlpha).coerceIn(0f, 1f)),
+                    color = Color(0xFFFFE8A6).copy(alpha = (0.76f + 0.24f * glowAlpha).coerceIn(0f, 1f)),
                     style = Stroke(
                         width = 2.8.dp.toPx(),
                         cap = StrokeCap.Round,
@@ -271,11 +237,9 @@ fun SingleBeadTasbihWidget(
                     )
                 )
 
-                // 4. Draw Departing Beads gliding smoothly up the cord and fading away cleanly JUST AFTER the top line!
                 for (dep in departingBeads) {
                     val p = dep.progress.value.coerceIn(0f, 1f)
                     val depY = restBeadY + (fadeExitEndY - restBeadY) * p
-                    // Solid all the way up the cord, then smoothly fades out just past the top chevron line!
                     val depAlpha = when {
                         depY >= cordTopY + 6.dp.toPx() -> 1f
                         else -> ((depY - fadeExitEndY) / (cordTopY + 6.dp.toPx() - fadeExitEndY)).coerceIn(0f, 1f)
@@ -292,7 +256,6 @@ fun SingleBeadTasbihWidget(
                     }
                 }
 
-                // 5. While manually dragging upward, preview the NEXT rosary bead emerging smoothly from the bottom!
                 val slide = activeBeadOffset.value
                 if (isAdvancingHandOff == 0 && slide > 0.10f) {
                     val peekProgress = ((slide - 0.10f) / 0.85f).coerceIn(0f, 1f)
@@ -307,7 +270,6 @@ fun SingleBeadTasbihWidget(
                     )
                 }
 
-                // 6. Draw the Active Resting / Incoming Bead easing smoothly in from below the bottom screen edge!
                 val activeY = if (slide >= 0f) {
                     restBeadY - slide * dragTravelPx
                 } else {
@@ -329,28 +291,31 @@ fun SingleBeadTasbihWidget(
                 )
             }
 
-            // Dedicated ergonomic lower touch hitbox (doesn't block the Pause button at the top-right!)
             Box(
                 modifier = Modifier
                     .width(108.dp)
                     .height(316.dp)
                     .semantics {
-                        contentDescription = if (tapToAdvanceEnabled) {
-                            "Tasbih Bead Control, swipe up or tap to advance dhikr"
-                        } else {
-                            "Tasbih Bead Control, swipe up to advance dhikr"
-                        }
+                        contentDescription = "Tasbih Bead Control, slide up fast to sprint or gently to jog"
                         role = Role.Button
                     }
                     .pointerInput(tapToAdvanceEnabled) {
                         if (tapToAdvanceEnabled) {
                             detectTapGestures(
                                 onTap = {
+                                    val nowTap = SystemClock.uptimeMillis()
+                                    val dtTap = (nowTap - lastTapUptimeMs).coerceAtLeast(1L)
+                                    lastTapUptimeMs = nowTap
+                                    val tapSpeedFactor = when {
+                                        dtTap < 360L -> 0.92f
+                                        dtTap < 650L -> 0.72f
+                                        else -> 0.48f
+                                    }
                                     if (isAdvancingHandOff == 0 && canAdvanceNow()) {
-                                        launchBeadAdvance(startSlideFraction = 0.04f)
+                                        launchBeadAdvance(startSlideFraction = 0.04f, flickSpeedFactor = tapSpeedFactor)
                                     } else if (isAdvancingHandOff == 0) {
                                         scope.launch {
-                                            activeBeadOffset.animateTo(0.12f, tween(90))
+                                            activeBeadOffset.animateTo(0.12f, tween(80))
                                             activeBeadOffset.animateTo(0f, spring(dampingRatio = 0.65f))
                                         }
                                     }
@@ -378,10 +343,13 @@ fun SingleBeadTasbihWidget(
                                     rawFraction * 0.35f
                                 }
 
+                                val instantVy = (-dragAmount * 60f / sprintFlickPxPerSec).coerceIn(0f, 1f)
                                 val bucket = (resisted * 4f).toInt().coerceIn(0, 4)
                                 if (bucket > lastDetentBucket) {
                                     lastDetentBucket = bucket
-                                    onDragTick(resisted)
+                                    onDragMotion(resisted, instantVy)
+                                } else if (resisted > 0.05f && instantVy > 0.2f) {
+                                    onDragMotion(resisted, instantVy)
                                 }
 
                                 scope.launch {
@@ -392,14 +360,17 @@ fun SingleBeadTasbihWidget(
                                 if (isAdvancingHandOff != 0) return@detectVerticalDragGestures
                                 val vy = velocityTracker.calculateVelocity().y
                                 val currentSlide = activeBeadOffset.value
-                                val crossedThreshold = currentSlide >= 0.30f || (currentSlide >= 0.11f && vy < flickVelocityThreshold)
+                                val crossedThreshold = currentSlide >= 0.26f || (currentSlide >= 0.09f && vy < flickVelocityThreshold)
+                                val flickSpeedFactor = (abs(minOf(0f, vy)) / sprintFlickPxPerSec).coerceIn(0.14f, 1.0f)
 
                                 if (crossedThreshold && canAdvanceNow()) {
                                     bufferedSwipeUptimeMs = 0L
-                                    launchBeadAdvance(startSlideFraction = (currentSlide * 0.62f).coerceIn(0.10f, 0.68f))
+                                    launchBeadAdvance(
+                                        startSlideFraction = (currentSlide * 0.62f).coerceIn(0.10f, 0.68f),
+                                        flickSpeedFactor = flickSpeedFactor
+                                    )
                                 } else if (crossedThreshold) {
-                                    // Subway Surfers / Temple Run input buffering: queue early swipe up to 280ms!
-                                    val bufferStart = android.os.SystemClock.uptimeMillis()
+                                    val bufferStart = SystemClock.uptimeMillis()
                                     bufferedSwipeUptimeMs = bufferStart
                                     scope.launch {
                                         activeBeadOffset.animateTo(
@@ -409,14 +380,17 @@ fun SingleBeadTasbihWidget(
                                     }
                                     scope.launch {
                                         var waited = 0L
-                                        while (waited < 320L && bufferedSwipeUptimeMs == bufferStart) {
+                                        while (waited < 340L && bufferedSwipeUptimeMs == bufferStart) {
                                             if (isAdvancingHandOff == 0 && canAdvanceNow()) {
                                                 bufferedSwipeUptimeMs = 0L
-                                                launchBeadAdvance(startSlideFraction = 0.08f)
+                                                launchBeadAdvance(
+                                                    startSlideFraction = 0.08f,
+                                                    flickSpeedFactor = flickSpeedFactor
+                                                )
                                                 break
                                             }
-                                            kotlinx.coroutines.delay(24L)
-                                            waited += 24L
+                                            delay(20L)
+                                            waited += 20L
                                         }
                                     }
                                 } else {
@@ -458,7 +432,6 @@ private fun DrawScope.drawTactile3DBead(
     val highlight = Color(material.highlightColorHex)
     val capMetal = Color(material.capMetalHex)
 
-    // Soft contact drop-shadow beneath the spherical bead
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
@@ -472,11 +445,10 @@ private fun DrawScope.drawTactile3DBead(
         center = Offset(cx, cy + radius * 0.24f)
     )
 
-    // Subtle breath-pacing golden arc around bead
     if (cooldownRemaining > 0.03f) {
         val readyProgress = 1f - cooldownRemaining
         drawArc(
-            color = Color(0xFFE8C16D).copy(alpha = 0.45f * alpha),
+            color = Color(0xFFE8C16D).copy(alpha = 0.55f * alpha),
             startAngle = -90f,
             sweepAngle = 360f * readyProgress,
             useCenter = false,
@@ -486,7 +458,6 @@ private fun DrawScope.drawTactile3DBead(
         )
     }
 
-    // Top & Bottom Sculpted Antique Brass End-Caps (Rondelles)
     val capWidth = radius * 0.56f
     val capHeight = radius * 0.24f
     val capBrush = Brush.horizontalGradient(
@@ -511,7 +482,6 @@ private fun DrawScope.drawTactile3DBead(
         cornerRadius = CornerRadius(capHeight * 0.5f, capHeight * 0.5f)
     )
 
-    // 3D Spherical PBR-like Shaded Bead Body
     val lightCenter = Offset(cx - radius * 0.32f, cy - radius * 0.34f)
     drawCircle(
         brush = Brush.radialGradient(
@@ -533,11 +503,10 @@ private fun DrawScope.drawTactile3DBead(
         center = Offset(cx, cy)
     )
 
-    // Subtle olive-wood grain bands when OLIVE_WOOD is selected
     if (material == BeadMaterial.OLIVE_WOOD) {
         for (i in -2..2) {
             val gy = cy + i * radius * 0.27f
-            val chord = kotlin.math.sqrt((radius * radius - (gy - cy) * (gy - cy)).coerceAtLeast(0f)) * 0.85f
+            val chord = sqrt((radius * radius - (gy - cy) * (gy - cy)).coerceAtLeast(0f)) * 0.85f
             drawLine(
                 color = Color(0x38281506).copy(alpha = 0.24f * alpha),
                 start = Offset(cx - chord, gy),
@@ -548,7 +517,6 @@ private fun DrawScope.drawTactile3DBead(
         }
     }
 
-    // Warm internal subsurface / caustic glow for Amber & Jade
     if (material == BeadMaterial.WARM_AMBER || material == BeadMaterial.DARK_JADE_BRASS) {
         val causticColor = if (material == BeadMaterial.WARM_AMBER) Color(0xFFFFD875) else Color(0xFF4AD0A2)
         drawCircle(
@@ -565,7 +533,6 @@ private fun DrawScope.drawTactile3DBead(
         )
     }
 
-    // Crisp glossy specular highlight + delicate rim outline
     val specAlpha = when (material) {
         BeadMaterial.MATTE_OBSIDIAN -> 0.28f
         BeadMaterial.OLIVE_WOOD -> 0.38f

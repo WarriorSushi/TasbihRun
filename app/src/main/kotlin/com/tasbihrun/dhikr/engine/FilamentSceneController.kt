@@ -35,6 +35,7 @@ import com.tasbihrun.dhikr.domain.WorldZone
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -49,10 +50,12 @@ enum class FilamentSceneMode {
 
 /**
  * Core Google Filament PBR 3D Engine driving:
- * 1. Drifting Zone 1 Twilight Courtyard backdrop on Home Hub
- * 2. Active Sunnah Run 4-Zone pooled endless track, leap physics, glowing Arabic/English medallions,
- *    and Plant-a-Garden dynamic oasis sprouting
- * 3. Interactive 3D Personal Sanctuary oasis viewer with touch orbit & zoom
+ * 1. Drifting Zone 1 Twilight Courtyard with live Wayfarer & rippling water pools on Home Hub
+ * 2. World-Anchored 3D Golden Globes + Thin Vertical Connectors + Crisp Hovering Arabic/English Cards:
+ *    - Globes never teleport or pop in front of the runner; they sit anchored along the 3D promenade
+ *      every 13.5m so the runner physically runs/sprints toward each globe!
+ *    - Thumb speed on the tasbih bead directly drives runner speed (gentle slide = calm jog; fast flick = athletic sprint!).
+ * 3. Interactive 360-degree Personal Oasis viewer with rippling Chahar-Bagh water channels & atmosphere switcher
  */
 class FilamentSceneController(
     private val context: Context,
@@ -65,6 +68,11 @@ class FilamentSceneController(
         private const val BAY_LENGTH = 12.0f
         private const val VISIBLE_BAYS_AHEAD = 11
         private const val POOL_PER_ZONE = 13
+
+        // World-anchored golden globe spacing along -Z (no teleporting!)
+        private const val FIRST_GLOBE_Z = -6.8f
+        private const val GLOBE_SPACING_Z = 13.5f
+        private const val VISIBLE_WORLD_GLOBES = 3
 
         init {
             Utils.init()
@@ -93,7 +101,6 @@ class FilamentSceneController(
     private val waterAndMotes = AnimatedWaterAndMotes(engine, scene)
     private var viewportAspect = 9.0 / 20.0
 
-    // Pooled track assets & instances
     private data class AssetPool(
         val primaryAsset: FilamentAsset,
         val instances: List<FilamentInstance>,
@@ -106,78 +113,68 @@ class FilamentSceneController(
     private var zone4DomeAsset: FilamentAsset? = null
     private var domeInScene = false
 
-    // Sanctuary courtyard & prop pools
     private var sanctuaryBaseAsset: FilamentAsset? = null
     private var sanctuaryBaseInScene = false
     private val sanctuaryPropPools = mutableMapOf<SanctuaryItemType, AssetPool>()
 
-    // Travelers (faceless male & female) wrapped in a parent Transform entity so glTF root scale/rot is NEVER clobbered!
     private val travelerWrapperEntity: Int = EntityManager.get().create()
     private var maleTravelerAsset: FilamentAsset? = null
     private var femaleTravelerAsset: FilamentAsset? = null
     private var maleInScene = false
     private var femaleInScene = false
 
-    // 3D Medallion ring + billboard text/halo (+ distant upcoming horizon medallion matching reference!)
-    private var medallionFrameAsset: FilamentAsset? = null
-    private var medallionFrameInScene = false
-    private var activeMedallionVisual: MedallionBillboardRenderer.MedallionVisualEntity? = null
-    private var distantMedallionVisual: MedallionBillboardRenderer.MedallionVisualEntity? = null
+    // Pool of 3D Golden Spheres/Globes (`dhikr_medallion.glb`) + 3 World-Anchored Hovering Word Card Assemblies!
+    private var globeMeshPool: AssetPool? = null
+    private val worldGlobeVisuals = Array<MedallionBillboardRenderer.MedallionVisualEntity?>(VISIBLE_WORLD_GLOBES) { null }
     private var burstMedallionVisual: MedallionBillboardRenderer.MedallionVisualEntity? = null
     private var shockwaveVisual: MedallionBillboardRenderer.ShockwaveVisualEntity? = null
 
-    // Live state
     private var sceneMode: FilamentSceneMode = FilamentSceneMode.COURTYARD_PREVIEW
     private var isRunningLoop = false
     private var lastFrameNanos = 0L
     private var smoothedDt = 1f / 60f
     private var elapsedTimeSec = 0f
 
-    // Smooth cross-fading skeletal animation state (Quaternius CC0 UAL: Jog / Sprint / JumpStart / JumpAir / JumpLand / Idle!)
+    // Smooth cross-fading skeletal animation state
     private var curAnimIdx = -1
     private var curAnimTime = 0f
     private var prevAnimIdx = -1
     private var prevAnimTime = 0f
     private var animBlendTimer = 1f
-    private val animBlendDuration = 0.20f
+    private val animBlendDuration = 0.18f
     private var landingAnimTimer = 0f
 
-    // Runner physics, kinetic 3-lane carving (Subway Surfers / Temple Run agency!) & Noor-Flow momentum
+    // Physical World-Anchored Runner Movement & Bead-Velocity Momentum!
     private var runnerX = 0f
     private var runnerZ = 0f
     private var runnerY = 0f
     private var runnerBankDeg = 0f
+    private var currentSpeed = 0f
+    private var desiredRunSpeed = 9.8f
+    private var activeDragBoostSpeed = 0f
+    private var dragBoostDecayTimer = 0f
+
     private var manualLaneIndex = 0 // -1 left, 0 center, +1 right
     private var laneOverrideTimer = 0f
     private var smoothedFov = 48.0
     private var landingCamDip = 0f
-    private var currentSpeed = 2.2f
-    private var isJumping = false
-    private var jumpTimer = 0f
-    private var activeJumpDuration = 0.68f
-    private var activeJumpPeakHeight = 1.06f
-    private var jumpStartX = 0f
-    private var jumpTargetX = 0f
-    private var jumpCollectedThisArc = false
 
-    private var medallionSequenceIdx = 0
-    private var restingMedallionX = 0f
-    private var restingMedallionY = 2.02f
-    private var restingMedallionZ = -5.0f
-    private var lockedTargetMedallionX = 0f
-    private var lockedTargetMedallionY = 2.02f
-    private var lockedTargetMedallionZ = -4.6f
+    // World-anchored globe sequence:
+    // nextUncollectedGlobeIdx = index of the nearest golden globe ahead that hasn't been hit yet.
+    // committedTargetGlobeIdx = highest globe index unlocked by user's bead swipes!
+    private var nextUncollectedGlobeIdx = 0
+    private var committedTargetGlobeIdx = -1
+    private var inApproachLeap = false
+
     private var burstTimer = -1f
     private var burstX = 0f
-    private var burstY = 1.9f
+    private var burstY = 1.35f
     private var burstZ = 0f
-    private val burstDuration = 0.56f
+    private val burstDuration = 0.48f
 
-    // Noor Flow momentum (builds with steady recitation -> unlocks cape trail, radiant glow & lively glide!)
     private var flowIntensity = 0.25f
     private var timeSinceLastSwipeSec = 0f
     private var collectFlash = 0f
-    private var cameraShakePhase = 0f
 
     // Driven from ViewModel / Compose state
     private var worldProgress = 0f
@@ -194,14 +191,12 @@ class FilamentSceneController(
     private var appliedPalette: RobePalette? = null
     private var appliedSilhouette: TravelerSilhouette? = null
 
-    // Sanctuary orbit camera state, atmosphere & items
     private var plantedItems: List<PlantedSanctuaryItem> = emptyList()
     private var sanctuaryAtmosphere: SanctuaryAtmosphere = SanctuaryAtmosphere.GOLDEN_DAWN
     private var orbitYawRad = 0.24f
     private var orbitPitchRad = 0.38f
     private var orbitDistance = 15.2f
 
-    // Preallocated scratch matrices (ZERO per-frame heap allocations -> butter-smooth 60fps with zero GC hitches!)
     private val tmpMat = FloatArray(16)
     private val tmpMat2 = FloatArray(16)
     private val rotMat = FloatArray(16)
@@ -217,7 +212,6 @@ class FilamentSceneController(
         view.scene = scene
         view.camera = camera
 
-        // Warm filmic ACES tone mapping + subtle golden bloom for lanterns & dhikr medallions
         val colorGrading = ColorGrading.Builder()
             .toneMapping(ColorGrading.ToneMapping.ACES)
             .contrast(1.05f)
@@ -225,14 +219,11 @@ class FilamentSceneController(
             .build(engine)
         view.colorGrading = colorGrading
 
-        // Disable Filament post-process bloom to prevent ANGLE/Vulkan green NaN tiles;
-        // medallions & lanterns use crisp additive halo shaders directly for clean golden radiance!
         view.bloomOptions = view.bloomOptions.apply {
             enabled = false
         }
         view.antiAliasing = View.AntiAliasing.FXAA
         view.isPostProcessingEnabled = true
-        // Standard mobile sunlight camera exposure (f/16, 1/125s, ISO 100) balanced with our lux values
         camera.setExposure(16.0f, 1.0f / 125.0f, 100.0f)
 
         renderer.clearOptions = renderer.clearOptions.apply {
@@ -263,7 +254,7 @@ class FilamentSceneController(
                 if (width <= 0 || height <= 0) return
                 view.viewport = Viewport(0, 0, width, height)
                 viewportAspect = width.toDouble() / height.toDouble()
-                camera.setProjection(52.0, viewportAspect, 0.15, 165.0, Camera.Fov.VERTICAL)
+                camera.setProjection(50.0, viewportAspect, 0.15, 190.0, Camera.Fov.VERTICAL)
             }
         }
         uiHelper.attachTo(surfaceView)
@@ -296,7 +287,6 @@ class FilamentSceneController(
     }
 
     private fun patchLanternMaterials(instances: List<FilamentInstance>) {
-        // Fix blown-out pure #FFFFFF lantern boxes -> rich warm amber candlelit glass matching concept art!
         val baseLin = Colors.toLinear(Colors.RgbType.SRGB, 1.0f, 0.66f, 0.20f)
         val emissiveLin = Colors.toLinear(Colors.RgbType.SRGB, 1.0f, 0.56f, 0.14f)
         for (inst in instances) {
@@ -355,7 +345,6 @@ class FilamentSceneController(
         maleTravelerAsset = loadSingleAsset(TravelerSilhouette.MALE_CLOAKED.glbAssetName)?.also { asset ->
             val rootTi = engine.transformManager.getInstance(asset.root)
             if (rootTi != 0 && wrapperTi != 0) engine.transformManager.setParent(rootTi, wrapperTi)
-            // Skinned Mixamo meshes use 0.01 armature scale; disable per-primitive frustum culling so the 1.77m runner never culls!
             for (e in asset.entities) {
                 val ri = engine.renderableManager.getInstance(e)
                 if (ri != 0) engine.renderableManager.setCulling(ri, false)
@@ -369,20 +358,35 @@ class FilamentSceneController(
                 if (ri != 0) engine.renderableManager.setCulling(ri, false)
             }
         }
-        medallionFrameAsset = loadSingleAsset("models/dhikr_medallion.glb")
+
+        // Instanced pool of 3D Polished 24k Golden Globes along the promenade!
+        globeMeshPool = loadInstancedPool("models/dhikr_medallion.glb", VISIBLE_WORLD_GLOBES)?.also { pool ->
+            patchGoldenGlobeMaterials(pool.instances)
+        }
+    }
+
+    private fun patchGoldenGlobeMaterials(instances: List<FilamentInstance>) {
+        val goldBaseLin = Colors.toLinear(Colors.RgbType.SRGB, 1.0f, 0.80f, 0.24f)
+        val goldEmissiveLin = Colors.toLinear(Colors.RgbType.SRGB, 0.98f, 0.72f, 0.16f)
+        for (inst in instances) {
+            for (mi in inst.materialInstances) {
+                runCatching { mi.setParameter("baseColorFactor", goldBaseLin[0], goldBaseLin[1], goldBaseLin[2], 1.0f) }
+                runCatching { mi.setParameter("metallicFactor", 0.56f) }
+                runCatching { mi.setParameter("roughnessFactor", 0.16f) }
+                runCatching { mi.setParameter("emissiveFactor", goldEmissiveLin[0] * 0.42f, goldEmissiveLin[1] * 0.42f, goldEmissiveLin[2] * 0.42f) }
+                runCatching { mi.setParameter("emissiveStrength", 1.15f) }
+            }
+        }
     }
 
     private fun setupMedallionEntities() {
-        activeMedallionVisual = medallionRenderer.createMedallionVisual(
-            currentDhikr,
-            currentScript,
-            showEnglishMeaning
-        )
-        distantMedallionVisual = medallionRenderer.createMedallionVisual(
-            currentDhikr,
-            currentScript,
-            showEnglishMeaning
-        )
+        for (i in 0 until VISIBLE_WORLD_GLOBES) {
+            worldGlobeVisuals[i] = medallionRenderer.createMedallionVisual(
+                currentDhikr,
+                currentScript,
+                showEnglishMeaning
+            )
+        }
         burstMedallionVisual = medallionRenderer.createMedallionVisual(
             currentDhikr,
             currentScript,
@@ -390,6 +394,23 @@ class FilamentSceneController(
         )
         shockwaveVisual = medallionRenderer.createShockwaveVisual()
     }
+
+    // --- Fixed World-Space Globe Coordinates (Never Teleports!) ---
+
+    private fun globeWorldZ(seqIdx: Int): Float =
+        FIRST_GLOBE_Z - seqIdx * GLOBE_SPACING_Z
+
+    private fun globeWorldX(seqIdx: Int): Float = when (seqIdx % 6) {
+        0 -> 0.0f
+        1 -> 0.94f
+        2 -> -0.94f
+        3 -> 0.0f
+        4 -> -0.88f
+        else -> 0.88f
+    }
+
+    private fun globeWorldY(seqIdx: Int): Float =
+        if (seqIdx > 0 && seqIdx % 5 == 0) 1.56f else 1.18f
 
     // --- Public State & Interaction Hooks ---
 
@@ -406,50 +427,27 @@ class FilamentSceneController(
         runnerZ = 0f
         runnerY = 0f
         runnerBankDeg = 0f
+        currentSpeed = 1.6f
+        desiredRunSpeed = 9.8f
+        activeDragBoostSpeed = 0f
+        dragBoostDecayTimer = 0f
         manualLaneIndex = 0
         laneOverrideTimer = 0f
         smoothedFov = 48.0
         landingCamDip = 0f
-        currentSpeed = 2.2f
-        isJumping = false
-        jumpTimer = 0f
-        jumpCollectedThisArc = false
-        medallionSequenceIdx = 0
-        restingMedallionX = 0f
-        restingMedallionY = 2.04f
-        restingMedallionZ = -5.0f
+        nextUncollectedGlobeIdx = 0
+        committedTargetGlobeIdx = -1
+        inApproachLeap = false
         burstTimer = -1f
         flowIntensity = 0.25f
         timeSinceLastSwipeSec = 0f
         collectFlash = 0f
-        waterAndMotes.resetNoorOrbs()
     }
 
-    /**
-     * Subway Surfers / Temple Run direct 3-lane carving! Zero-fail & calm.
-     */
     fun shiftLane(delta: Int) {
         if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
         manualLaneIndex = (manualLaneIndex + delta).coerceIn(-1, 1)
-        laneOverrideTimer = 3.2f
-        flowIntensity = (flowIntensity + 0.05f).coerceIn(0.20f, 1.0f)
-    }
-
-    private fun computeMedallionLaneX(seqIdx: Int): Float {
-        // Rhythmic, organic 3-lane meditation weave across the wide marble promenade (never monotonous!)
-        return when (seqIdx % 6) {
-            0 -> 0.0f
-            1 -> 0.78f
-            2 -> -0.78f
-            3 -> 0.0f
-            4 -> -0.72f
-            else -> 0.72f
-        }
-    }
-
-    private fun computeMedallionHeightY(seqIdx: Int): Float {
-        // Every 5th medallion is a soaring high-arc milestone coin for exhilarating leap variety!
-        return if (seqIdx > 0 && seqIdx % 5 == 0) 2.52f else 2.02f
+        laneOverrideTimer = 2.6f
     }
 
     fun updateRunState(
@@ -498,26 +496,44 @@ class FilamentSceneController(
     }
 
     /**
-     * Triggered when user flicks/slides the single tasbih bead upward on the vertical cord!
+     * Live feedback while the player's thumb is actively sliding the bead upward:
+     * pushing the bead fast immediately accelerates the runner forward toward the upcoming golden globe!
      */
-    fun triggerBeadLeap() {
+    fun onBeadDragMotion(dragFraction: Float, velocityNorm: Float) {
         if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
-        isJumping = true
-        jumpTimer = 0f
-        jumpCollectedThisArc = false
-        jumpStartX = runnerX
-        jumpTargetX = restingMedallionX
-        lockedTargetMedallionX = restingMedallionX
-        lockedTargetMedallionY = restingMedallionY
-        lockedTargetMedallionZ = restingMedallionZ
-        val isHighArc = restingMedallionY > 2.30f
-        activeJumpPeakHeight = if (isHighArc) 1.48f else 1.08f
-        activeJumpDuration = if (isHighArc) 0.78f else 0.66f
-        currentSpeed = if (isHighArc) 7.4f else 6.7f
+        activeDragBoostSpeed = (2.8f + velocityNorm.coerceIn(0f, 1f) * 8.5f) * dragFraction.coerceIn(0.15f, 1f)
+        dragBoostDecayTimer = 0.22f
+    }
 
-        // Build Noor Flow momentum with rhythmic swipes!
+    /**
+     * Triggered when the user flicks/slides/taps the tasbih bead upward!
+     * [flickSpeedFactor] in 0..1 maps slow gentle slide -> serene jog (~8.0 m/s)
+     * and fast flick -> athletic full-stride sprint (~17.5–21.5 m/s) toward the world-anchored golden globe!
+     */
+    fun triggerBeadLeap(flickSpeedFactor: Float = 0.55f) {
+        if (sceneMode != FilamentSceneMode.ACTIVE_RUN) return
+        val speedNorm = flickSpeedFactor.coerceIn(0.08f, 1.0f)
+
+        // Rapid back-to-back flicks build exhilarating sprint momentum!
+        val rapidChainBonus = if (timeSinceLastSwipeSec < 0.65f) 0.25f else 0f
+        val effectiveFactor = (speedNorm + rapidChainBonus).coerceIn(0.10f, 1.0f)
+
+        committedTargetGlobeIdx += 1
+        val queueBacklog = (committedTargetGlobeIdx - nextUncollectedGlobeIdx + 1).coerceAtLeast(1)
+
+        // Map thumb speed directly to physical running speed (m/s):
+        // Slow slide: ~8.0 m/s | Natural swipe: ~11.8 m/s | Fast flick / chained sprint: 16.5..21.5 m/s!
+        val targetSpeed = 7.6f + effectiveFactor * 9.8f + (queueBacklog - 1).coerceAtMost(3) * 2.2f
+        desiredRunSpeed = if (committedTargetGlobeIdx > nextUncollectedGlobeIdx) {
+            max(desiredRunSpeed, targetSpeed)
+        } else {
+            targetSpeed
+        }
+        // Immediate responsive launch kick so fast bead movement feels instant!
+        currentSpeed = max(currentSpeed, desiredRunSpeed * (0.68f + 0.24f * effectiveFactor))
+
         timeSinceLastSwipeSec = 0f
-        flowIntensity = (flowIntensity + 0.16f).coerceIn(0.20f, 1.0f)
+        flowIntensity = (flowIntensity * 0.5f + 0.35f + effectiveFactor * 0.45f).coerceIn(0.20f, 1.0f)
     }
 
     fun onSanctuaryOrbitDrag(dxPx: Float, dyPx: Float) {
@@ -534,11 +550,10 @@ class FilamentSceneController(
     }
 
     private fun refreshMedallionTextures() {
-        activeMedallionVisual?.let {
-            medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
-        }
-        distantMedallionVisual?.let {
-            medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
+        for (vis in worldGlobeVisuals) {
+            vis?.let {
+                medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
+            }
         }
         burstMedallionVisual?.let {
             medallionRenderer.updateMedallionText(it, currentDhikr, currentScript, showEnglishMeaning)
@@ -570,7 +585,6 @@ class FilamentSceneController(
             ((frameTimeNanos - lastFrameNanos) / 1_000_000_000.0f).coerceIn(0.004f, 0.045f)
         }
         lastFrameNanos = frameTimeNanos
-        // Gentle low-pass delta smoothing absorbs host emulator jitter so pillars & stride glide silkily!
         smoothedDt = smoothedDt * 0.72f + rawDt * 0.28f
         val dt = smoothedDt
 
@@ -578,7 +592,6 @@ class FilamentSceneController(
             elapsedTimeSec += dt
             stepSimulation(dt)
         } else {
-            // Even while paused, keep camera & visuals coherent
             stepSimulation(0f)
         }
 
@@ -629,7 +642,7 @@ class FilamentSceneController(
             flowIntensity = 0.35f,
             showWaterPools = true,
             isZone4Oasis = false,
-            showMotes = true,
+            showMotes = false,
             showTrailAndDoves = false
         )
         waterAndMotes.updateLanternHalos(
@@ -638,17 +651,7 @@ class FilamentSceneController(
             worldProgress = 0.06f,
             showHalos = true
         )
-        waterAndMotes.updateNoorOrbsAndGuide(
-            timeSec = elapsedTimeSec,
-            runnerX = 0f,
-            runnerY = 0f,
-            runnerZ = runnerZ,
-            targetMedX = 0f,
-            targetMedZ = runnerZ - 5f,
-            active = false
-        )
 
-        // Showcase the player's live clothed 3D Traveler striding calmly through the moonlit courtyard!
         val gentleWeaveX = sin(elapsedTimeSec * 0.42f) * 0.16f
         updateTravelerInScene(
             dt = dt,
@@ -661,8 +664,6 @@ class FilamentSceneController(
             inLeap = false
         )
 
-        // Exact projective framing: puts the entire clothed 3D Wayfarer (head at ~14% -> boots at ~37% screen height)
-        // squarely inside the crystal-clear open 3D vista window above the Home & Onboarding cards!
         val swayX = sin(elapsedTimeSec * 0.30f) * 0.24f
         camera.lookAt(
             swayX.toDouble(), 1.90, (runnerZ + 5.2f).toDouble(),
@@ -674,88 +675,108 @@ class FilamentSceneController(
     private fun stepActiveRun(dt: Float) {
         hideSanctuaryBaseOnly()
 
-        // Decay rhythmic collect flash & gently relax Noor Flow if player pauses to breathe
         collectFlash = max(0f, collectFlash - dt * 2.4f)
         timeSinceLastSwipeSec += dt
-        if (timeSinceLastSwipeSec > 4.2f) {
-            flowIntensity = max(0.18f, flowIntensity - dt * 0.12f)
+        if (timeSinceLastSwipeSec > 2.5f) {
+            flowIntensity = max(0.18f, flowIntensity - dt * 0.18f)
+        }
+        if (dragBoostDecayTimer > 0f) {
+            dragBoostDecayTimer = max(0f, dragBoostDecayTimer - dt)
+        } else {
+            activeDragBoostSpeed = 0f
         }
 
-        // 1. Kinetic zero-fail forward stride, smooth 3-lane lateral carving & varied leap arcs!
-        if (isJumping) {
-            jumpTimer += dt
-            val t = (jumpTimer / activeJumpDuration).coerceIn(0f, 1f)
-            val smoothT = t * t * (3f - 2f * t)
-            // Graceful parabolic leap arc + smooth lateral curve into the medallion's lane!
-            runnerY = sin(t * PI.toFloat()) * activeJumpPeakHeight
-            val prevX = runnerX
-            runnerX = jumpStartX + (jumpTargetX - jumpStartX) * smoothT
-            val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
-            runnerBankDeg += ((-lateralVel * 6.5f).coerceIn(-12f, 12f) - runnerBankDeg) * min(1f, dt * 10f)
+        val targetIdx = nextUncollectedGlobeIdx
+        val targetGlobeX = globeWorldX(targetIdx)
+        val targetGlobeY = globeWorldY(targetIdx)
+        val targetGlobeZ = globeWorldZ(targetIdx)
+        val hasCommittedBead = committedTargetGlobeIdx >= targetIdx
 
+        // 1. Physical World-Anchored Running Toward the Next Golden Globe!
+        val distToTargetGlobe = runnerZ - targetGlobeZ // > 0 when runner is in front (+Z) of targetGlobeZ
+        if (hasCommittedBead) {
+            // Accelerate smoothly & responsively toward the player's bead-driven desiredRunSpeed!
+            currentSpeed += (desiredRunSpeed - currentSpeed) * min(1f, dt * 8.5f)
             runnerZ -= currentSpeed * dt
 
-            if (!jumpCollectedThisArc && (t >= 0.46f || runnerZ <= lockedTargetMedallionZ + 0.60f)) {
-                jumpCollectedThisArc = true
+            // Runner stays grounded running down the marble promenade until entering the final 4.3m leap window!
+            val updatedDist = runnerZ - targetGlobeZ
+            val leapWindow = 4.3f
+            if (updatedDist in -0.5f..leapWindow) {
+                inApproachLeap = true
+                val leapT = (1f - (updatedDist / leapWindow)).coerceIn(0f, 1f)
+                val peakLift = (targetGlobeY - 0.88f).coerceAtLeast(0.42f)
+                runnerY = sin(leapT * PI.toFloat()) * peakLift
+            } else {
+                inApproachLeap = false
+                runnerY = max(0f, runnerY - dt * 4.5f)
+            }
+
+            // Carve smoothly into the golden globe's lane as we run/sprint up to it!
+            val approachBlend = (1f - (updatedDist / GLOBE_SPACING_Z).coerceIn(0f, 1f))
+            val steerRate = 4.5f + approachBlend * 7.5f
+            val prevX = runnerX
+            runnerX += (targetGlobeX - runnerX) * min(1f, dt * steerRate)
+            val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
+            runnerBankDeg += ((-lateralVel * 5.2f).coerceIn(-12f, 12f) - runnerBankDeg) * min(1f, dt * 10f)
+
+            // Strike the 3D Golden Globe when the runner physically reaches it!
+            if (updatedDist <= 0.30f) {
                 burstTimer = 0f
-                burstX = lockedTargetMedallionX
-                burstY = lockedTargetMedallionY
-                burstZ = lockedTargetMedallionZ
+                burstX = targetGlobeX
+                burstY = targetGlobeY
+                burstZ = targetGlobeZ
                 collectFlash = 1.0f
                 waterAndMotes.triggerCollectBurst(burstX, burstY, burstZ)
 
-                    // Advance to next sculpted weaving medallion lane & height!
-                medallionSequenceIdx++
-                restingMedallionX = computeMedallionLaneX(medallionSequenceIdx)
-                restingMedallionY = computeMedallionHeightY(medallionSequenceIdx)
-                restingMedallionZ = runnerZ - 7.8f
+                nextUncollectedGlobeIdx += 1
+                inApproachLeap = false
+                landingAnimTimer = 0.22f
+                landingCamDip = 0.09f
                 onMedallionCollectedCallback()
             }
-
-            if (t >= 1.0f) {
-                isJumping = false
-                runnerY = 0f
-                landingAnimTimer = 0.24f
-                landingCamDip = 0.14f
-            }
         } else {
-            runnerY = 0f
+            // No bead swipe queued yet: coast naturally down the promenade toward the upcoming golden globe,
+            // smoothly easing to a calm waiting poise 4.2m in front of it so you NEVER miss a globe while resting!
+            inApproachLeap = false
+            runnerY = max(0f, runnerY - dt * 5.2f)
             landingAnimTimer = max(0f, landingAnimTimer - dt)
             laneOverrideTimer = max(0f, laneOverrideTimer - dt)
-            // Ease speed smoothly into a calm, steady glide so pillars scroll continuously without jerks!
-            val targetCruiseSpeed = 2.65f + flowIntensity * 0.72f
-            currentSpeed += (targetCruiseSpeed - currentSpeed) * min(1f, dt * 2.4f)
-            runnerZ -= currentSpeed * dt
 
-            // Respect player's direct 3-lane carving swipe; otherwise gently weave toward the medallion!
+            val waitStopZ = targetGlobeZ + (if (activeDragBoostSpeed > 0.15f) 2.4f else 5.2f)
+            val remainingCoastDist = (runnerZ - waitStopZ).coerceAtLeast(0f)
+            val naturalCoastSpeed = when {
+                remainingCoastDist > 5.5f -> 5.8f
+                remainingCoastDist > 0.12f -> (remainingCoastDist * 1.05f).coerceIn(0.40f, 5.8f)
+                else -> 0f
+            }
+            val targetCoast = max(naturalCoastSpeed, activeDragBoostSpeed * (remainingCoastDist / 1.8f).coerceIn(0f, 1f))
+            currentSpeed += (targetCoast - currentSpeed) * min(1f, dt * 3.8f)
+            runnerZ = max(waitStopZ, runnerZ - currentSpeed * dt)
+
             val desiredCruiseX = if (laneOverrideTimer > 0f) {
-                manualLaneIndex * 1.05f
+                manualLaneIndex * 0.95f
             } else {
-                restingMedallionX * 0.35f
+                targetGlobeX * 0.55f
             }
             val prevX = runnerX
-            runnerX += (desiredCruiseX - runnerX) * min(1f, dt * if (laneOverrideTimer > 0f) 7.5f else 1.8f)
+            runnerX += (desiredCruiseX - runnerX) * min(1f, dt * if (laneOverrideTimer > 0f) 7.5f else 2.4f)
             val lateralVel = if (dt > 0.0001f) (runnerX - prevX) / dt else 0f
-            runnerBankDeg += ((-lateralVel * 6.0f).coerceIn(-13f, 13f) - runnerBankDeg) * min(1f, dt * 9f)
-
-            val desiredMedallionZ = runnerZ - 4.95f
-            if (restingMedallionZ > desiredMedallionZ) {
-                restingMedallionZ = desiredMedallionZ
-            } else {
-                restingMedallionZ += (desiredMedallionZ - restingMedallionZ) * min(1f, dt * 3.2f)
-            }
+            runnerBankDeg += ((-lateralVel * 5.0f).coerceIn(-11f, 11f) - runnerBankDeg) * min(1f, dt * 9f)
         }
 
-        // 2. Dynamic twilight-to-dawn sky, 2048px 2-cascade shadows, brass lanterns & medallion floor glow pulse
-        val activeMedX = if (isJumping && !jumpCollectedThisArc) lockedTargetMedallionX else restingMedallionX
-        val activeMedZ = if (isJumping && !jumpCollectedThisArc) lockedTargetMedallionZ else restingMedallionZ
+        // 2. Dynamic Atmosphere & Lighting anchored at the active world globe ahead
+        val currentFocusIdx = nextUncollectedGlobeIdx
+        val focusGlobeX = globeWorldX(currentFocusIdx)
+        val focusGlobeZ = globeWorldZ(currentFocusIdx)
+
         skyAndLighting.applyAtmosphere(
             worldProgress = worldProgress,
             mistFactor = mistFactor,
             view = view,
             runnerZ = runnerZ,
-            medallionX = activeMedX,
-            medallionZ = activeMedZ,
+            medallionX = focusGlobeX,
+            medallionZ = focusGlobeZ,
             collectFlash = collectFlash
         )
         livingSky.update(
@@ -765,7 +786,7 @@ class FilamentSceneController(
             isSanctuary = false
         )
 
-        // 3. Pooled 4-Zone architectural track layout + PBR mirror water + sparks/trail/doves + garden sprouts
+        // 3. Track Architecture + Unbroken Rippling/Flowing Water Channels
         val activeZone = WorldZone.forProgress(worldProgress)
         layoutTrackBays(baseProgress = worldProgress, fixedZoneOnly = null)
         waterAndMotes.update(
@@ -778,7 +799,7 @@ class FilamentSceneController(
             flowIntensity = flowIntensity,
             showWaterPools = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD || activeZone == WorldZone.ZONE_4_DAWN_OASIS),
             isZone4Oasis = (activeZone == WorldZone.ZONE_4_DAWN_OASIS),
-            showMotes = true,
+            showMotes = false,
             showTrailAndDoves = true
         )
         waterAndMotes.updateLanternHalos(
@@ -787,22 +808,9 @@ class FilamentSceneController(
             worldProgress = worldProgress,
             showHalos = (activeZone == WorldZone.ZONE_1_TWILIGHT_COURTYARD || activeZone == WorldZone.ZONE_2_GARDEN_CLOISTER)
         )
-        if (waterAndMotes.updateNoorOrbsAndGuide(
-                timeSec = elapsedTimeSec,
-                runnerX = runnerX,
-                runnerY = runnerY,
-                runnerZ = runnerZ,
-                targetMedX = activeMedX,
-                targetMedZ = activeMedZ,
-                active = true
-            )
-        ) {
-            collectFlash = max(collectFlash, 0.55f)
-            onNoorOrbCollectedCallback()
-        }
         layoutGardenSproutsInRun()
 
-        // 4. Faceless Modest Quaternius UAL Wayfarer Traveler (with cross-faded Jog / Jump / Land animations!)
+        // 4. Faceless Modest Wayfarer with speed-proportional Walk / Jog / Sprint mocap cadence!
         updateTravelerInScene(
             dt = dt,
             posX = runnerX,
@@ -810,33 +818,33 @@ class FilamentSceneController(
             posZ = runnerZ,
             yawDeg = runnerBankDeg * 0.75f,
             rollDeg = runnerBankDeg * 0.55f,
-            isMoving = true,
-            inLeap = isJumping
+            isMoving = currentSpeed > 0.25f,
+            inLeap = inApproachLeap
         )
 
-        // 5. Larger, High-Contrast Bold Dhikr Medallions + Collect Radiance Burst
-        updateMedallionsInRun(dt)
+        // 5. Render the 3 World-Anchored Golden Globes + Thin Connector Lines + Crisp Hovering Word Cards
+        updateWorldGlobesAndCards(dt)
 
-        // 6. Dynamic Subway Surfers / Alto's Odyssey camera juice: FOV speed-kick, gentle lane tracking & landing spring!
-        val targetFov = 48.0 + flowIntensity * 3.8 + (if (isJumping) 2.1 else 0.0)
-        smoothedFov += (targetFov - smoothedFov) * min(1.0, dt * 4.2)
+        // 6. Smooth speed-reactive camera FOV & follow damping
+        val speedNormForFov = ((currentSpeed - 2.5f) / 15.0f).coerceIn(0f, 1f)
+        val targetFov = 47.5 + speedNormForFov * 5.8 + (if (inApproachLeap) 1.2 else 0.0)
+        smoothedFov += (targetFov - smoothedFov) * min(1.0, dt * 4.5)
         landingCamDip *= (1f - min(1f, dt * 7.5f))
         camera.setProjection(smoothedFov, viewportAspect, 0.15, 210.0, Camera.Fov.VERTICAL)
 
-        val camFollowX = runnerX * 0.28f
-        val camY = 3.24f + runnerY * 0.26f - landingCamDip
-        val camZ = runnerZ + 9.95f + (if (isJumping) 0.45f else 0f)
-        val lookY = 1.24f + runnerY * 0.22f
+        val camFollowX = runnerX * 0.34f
+        val camY = 3.12f + runnerY * 0.24f - landingCamDip
+        val camZ = runnerZ + 9.4f + speedNormForFov * 0.65f
+        val lookY = 1.38f + runnerY * 0.18f
         val lookZ = runnerZ - 14.0f
         camera.lookAt(
             camFollowX.toDouble(), camY.toDouble(), camZ.toDouble(),
-            (camFollowX * 0.45f).toDouble(), lookY.toDouble(), lookZ.toDouble(),
+            (camFollowX * 0.55f).toDouble(), lookY.toDouble(), lookZ.toDouble(),
             0.0, 1.0, 0.0
         )
     }
 
     private fun stepPersonalSanctuary(dt: Float) {
-        // Hide endless track bays & medallions, display interactive 360-degree Chahar-Bagh Sanctuary oasis
         hideAllTrackBays()
         hideMedallionsOnly()
 
@@ -854,7 +862,6 @@ class FilamentSceneController(
             isSanctuary = true
         )
 
-        // Place sanctuary base courtyard at origin (0, 0, 0)
         val base = sanctuaryBaseAsset
         if (base != null) {
             if (!sanctuaryBaseInScene) {
@@ -863,11 +870,9 @@ class FilamentSceneController(
             }
             setEntityTransform(base.root, 0f, 0f, 0f, 0f, 1f)
         } else {
-            // Fallback: place 3 Zone 4 Oasis bays forming a serene oasis courtyard
             layoutTrackBays(baseProgress = 0.95f, fixedZoneOnly = WorldZone.ZONE_4_DAWN_OASIS)
         }
 
-        // Place sunlit domed pavilion at North end of Sanctuary courtyard (z = -12.6m)
         zone4DomeAsset?.let { dome ->
             if (!domeInScene) {
                 scene.addEntities(dome.entities)
@@ -876,7 +881,6 @@ class FilamentSceneController(
             setEntityTransform(dome.root, 0f, 0f, -12.6f, 0f, 1.0f)
         }
 
-        // Place faceless traveler standing peacefully on the central star-marble octagon (0, 0.04, 1.4m)
         updateTravelerInScene(
             dt = dt,
             posX = 0f,
@@ -888,13 +892,10 @@ class FilamentSceneController(
             inLeap = false
         )
 
-        // Populate all earned Personal Sanctuary trees, fountains, lanterns, and flower beds!
         layoutSanctuaryPlantedItems()
         waterAndMotes.updateSanctuaryWater(elapsedTimeSec, dt, atmProgress)
         waterAndMotes.updateLanternHalos(elapsedTimeSec, 0f, atmProgress, showHalos = false)
-        waterAndMotes.updateNoorOrbsAndGuide(elapsedTimeSec, 0f, 0f, 0f, 0f, -5f, active = false)
 
-        // Interactive orbit camera with subtle gentle breathing drift
         val autoDriftYaw = orbitYawRad + sin(elapsedTimeSec * 0.18f) * 0.04f
         val horizDist = orbitDistance * cos(orbitPitchRad)
         val camX = sin(autoDriftYaw) * horizDist
@@ -911,7 +912,6 @@ class FilamentSceneController(
     // --- Track Pooling & Placement ---
 
     private fun layoutTrackBays(baseProgress: Float, fixedZoneOnly: WorldZone?) {
-        // Mark all zone pool instances unused for this frame's assignment pass
         val usedCounts = IntArray(4)
         var portalUsed = 0
         var desertArchUsed = 0
@@ -919,10 +919,8 @@ class FilamentSceneController(
         var horizonDomeZ = -60f
 
         val currentBayIdx = floor(runnerZ / BAY_LENGTH).toInt()
-        // Progress lookahead per 12m bay so upcoming zone transitions & architectural vistas appear dramatically ahead!
         val progressPerBay = 1f / ((totalTargetCount ?: 100).coerceAtLeast(33) * 0.42f)
 
-        // Place from 1 bay behind camera (currentBayIdx + 1) to VISIBLE_BAYS_AHEAD ahead (currentBayIdx - VISIBLE_BAYS_AHEAD)
         for (offset in -1..VISIBLE_BAYS_AHEAD) {
             val bayIdx = currentBayIdx - offset
             val bayCenterZ = bayIdx * BAY_LENGTH
@@ -934,14 +932,8 @@ class FilamentSceneController(
                 WorldZone.forProgress(bayProgress)
             }
 
-            // Break architectural monotony: alternate occasional Garden Cloister terrace bays inside Zone 1!
-            val effectiveZoneIdx = if (fixedZoneOnly == null && zone == WorldZone.ZONE_1_TWILIGHT_COURTYARD && kotlin.math.abs(bayIdx) % 4 == 3) {
-                WorldZone.ZONE_2_GARDEN_CLOISTER.index
-            } else {
-                zone.index
-            }
-
-            val poolIdx = if (zoneBayPools[effectiveZoneIdx] != null) effectiveZoneIdx else 0
+            // Keep Zone 1's reflecting water channels unbroken from bay to bay!
+            val poolIdx = if (zoneBayPools[zone.index] != null) zone.index else 0
             val pool = zoneBayPools[poolIdx]
             if (pool != null && usedCounts[poolIdx] < pool.instances.size) {
                 val slot = usedCounts[poolIdx]++
@@ -953,8 +945,7 @@ class FilamentSceneController(
                 setEntityTransform(inst.root, 0f, 0f, bayCenterZ, 0f, 1f)
             }
 
-            // Periodic architectural portals matching Concept Art!
-            if (zone == WorldZone.ZONE_1_TWILIGHT_COURTYARD && kotlin.math.abs(bayIdx) % 3 == 2) {
+            if (zone == WorldZone.ZONE_1_TWILIGHT_COURTYARD && abs(bayIdx) % 3 == 2) {
                 val pPool = zone1PortalPool
                 if (pPool != null && portalUsed < pPool.instances.size) {
                     val slot = portalUsed++
@@ -965,7 +956,7 @@ class FilamentSceneController(
                     }
                     setEntityTransform(inst.root, 0f, 0f, bayCenterZ - BAY_LENGTH * 0.5f, 0f, 1f)
                 }
-            } else if (zone == WorldZone.ZONE_3_DESERT_BRIDGE && kotlin.math.abs(bayIdx) % 2 == 1) {
+            } else if (zone == WorldZone.ZONE_3_DESERT_BRIDGE && abs(bayIdx) % 2 == 1) {
                 val aPool = zone3ArchPool
                 if (aPool != null && desertArchUsed < aPool.instances.size) {
                     val slot = desertArchUsed++
@@ -982,7 +973,6 @@ class FilamentSceneController(
             }
         }
 
-        // Remove unused instances from scene cleanly
         for (z in 0 until 4) {
             val pool = zoneBayPools[z] ?: continue
             for (i in usedCounts[z] until pool.instances.size) {
@@ -1063,7 +1053,6 @@ class FilamentSceneController(
 
     private fun layoutSanctuaryPlantedItems() {
         val usedByType = mutableMapOf<SanctuaryItemType, Int>()
-        // Curated symmetric Andalusian courtyard garden ring slots around the reflecting channels
         val oasisSlots = arrayOf(
             floatArrayOf(-4.2f, -3.0f), floatArrayOf(4.2f, -3.0f),
             floatArrayOf(-4.2f, -7.2f), floatArrayOf(4.2f, -7.2f),
@@ -1076,7 +1065,6 @@ class FilamentSceneController(
             floatArrayOf(-9.5f, -3.0f), floatArrayOf(9.5f, -3.0f)
         )
 
-        // Always frame the Sanctuary with 2 starter oasis palms & 2 courtyard lanterns plus every earned user gift!
         val starterItems = listOf(
             SanctuaryItemType.DATE_PALM to 6,
             SanctuaryItemType.DATE_PALM to 7,
@@ -1117,7 +1105,7 @@ class FilamentSceneController(
         }
     }
 
-    // --- Faceless Traveler & Palette Control ---
+    // --- Faceless Traveler & Speed-Proportional Locomotion ---
 
     private fun updateTravelerInScene(
         dt: Float,
@@ -1158,14 +1146,12 @@ class FilamentSceneController(
 
         if (activeAsset == null) return
 
-        // Re-apply robe palette whenever palette or silhouette changes
         if (appliedPalette != currentPalette || appliedSilhouette != currentSilhouette) {
             applyRobePaletteToAsset(activeAsset, currentPalette)
             appliedPalette = currentPalette
             appliedSilhouette = currentSilhouette
         }
 
-        // Silky cross-faded skeletal animation (Quaternius CC0 UAL: Jog / Sprint / JumpStart / JumpAir / JumpLand / Idle!)
         val animator = activeAsset.instance.animator
         if (animator.animationCount > 0) {
             fun findClip(vararg keywords: String): Int {
@@ -1177,14 +1163,12 @@ class FilamentSceneController(
                 return 0
             }
 
-            val jumpPhase = if (inLeap) (jumpTimer / activeJumpDuration).coerceIn(0f, 1f) else 0f
-            // Blend heroic Sprint forward-stride during leap instead of awkward penguin-arms JumpAir!
+            // Seamlessly switch between Idle -> Jog -> Full Sprint as bead speed drives runner velocity!
             val targetIdx = when {
                 !isMoving -> findClip("idle")
-                inLeap && jumpPhase < 0.25f -> findClip("jumpstart", "sprint", "jog")
                 inLeap -> findClip("sprint", "jog", "run")
-                landingAnimTimer > 0.02f -> findClip("jumpland", "jog", "run")
-                currentSpeed > 4.4f -> findClip("sprint", "jog", "run")
+                landingAnimTimer > 0.02f && currentSpeed < 8.5f -> findClip("jumpland", "jog", "run")
+                currentSpeed > 9.6f -> findClip("sprint", "jog", "run")
                 else -> findClip("jog", "run", "walk")
             }
 
@@ -1200,14 +1184,15 @@ class FilamentSceneController(
                 animBlendTimer = 0f
             }
 
+            // Scale stride frequency smoothly with physical running speed so slow bead = calm jog & fast bead = rapid athletic sprint!
             val rate = when {
                 !isMoving -> 0.72f
-                inLeap -> 1.0f
-                landingAnimTimer > 0.02f -> 1.15f
-                else -> (currentSpeed / 2.75f).coerceIn(0.85f, 1.38f)
+                inLeap -> 1.05f
+                currentSpeed > 9.6f -> (0.95f + (currentSpeed - 9.6f) * 0.055f).coerceIn(0.95f, 1.55f)
+                else -> (0.72f + currentSpeed * 0.068f).coerceIn(0.68f, 1.32f)
             }
             val curDur = animator.getAnimationDuration(curAnimIdx).coerceAtLeast(0.1f)
-            val isLooping = !inLeap && landingAnimTimer <= 0.02f
+            val isLooping = !(landingAnimTimer > 0.02f && currentSpeed < 8.5f && !inLeap)
             curAnimTime = if (isLooping) (curAnimTime + dt * rate) % curDur else min(curDur - 0.01f, curAnimTime + dt * rate)
 
             animator.applyAnimation(curAnimIdx, curAnimTime)
@@ -1224,7 +1209,9 @@ class FilamentSceneController(
             animator.updateBoneMatrices()
         }
 
-        val pitchForwardDeg = if (inLeap) -6f else if (isMoving) -2.5f else 0f
+        // Dynamic forward athletic lean increases naturally as the runner sprints faster!
+        val speedLean = (currentSpeed * 0.42f).coerceIn(0f, 7.5f)
+        val pitchForwardDeg = if (inLeap) -6.5f else if (isMoving) -speedLean else 0f
 
         Matrix.setIdentityM(tmpMat, 0)
         Matrix.translateM(tmpMat, 0, posX, posY, posZ)
@@ -1236,7 +1223,6 @@ class FilamentSceneController(
     }
 
     private fun applyRobePaletteToAsset(asset: FilamentAsset, palette: RobePalette) {
-        // Harmonious Andalusian Wayfarer palette tinting (Twilight Sapphire / Ivory Dawn / Emerald Oasis / Pomegranate Dusk!)
         val cloakSrgb = when (palette) {
             RobePalette.INDIGO_TWILIGHT -> floatArrayOf(0.14f, 0.26f, 0.50f)
             RobePalette.IVORY_DAWN -> floatArrayOf(0.84f, 0.77f, 0.64f)
@@ -1250,10 +1236,10 @@ class FilamentSceneController(
             RobePalette.CRIMSON_DUSK -> floatArrayOf(0.92f, 0.87f, 0.79f)
         }
         val scarfSrgb = when (palette) {
-            RobePalette.INDIGO_TWILIGHT -> floatArrayOf(0.28f, 0.36f, 0.56f)
-            RobePalette.IVORY_DAWN -> floatArrayOf(0.88f, 0.83f, 0.74f)
-            RobePalette.EMERALD_OASIS -> floatArrayOf(0.22f, 0.44f, 0.38f)
-            RobePalette.CRIMSON_DUSK -> floatArrayOf(0.56f, 0.22f, 0.31f)
+            RobePalette.INDIGO_TWILIGHT -> floatArrayOf(0.14f, 0.26f, 0.50f)
+            RobePalette.IVORY_DAWN -> floatArrayOf(0.84f, 0.77f, 0.64f)
+            RobePalette.EMERALD_OASIS -> floatArrayOf(0.10f, 0.36f, 0.31f)
+            RobePalette.CRIMSON_DUSK -> floatArrayOf(0.46f, 0.14f, 0.23f)
         }
         val trimSrgb = when (palette) {
             RobePalette.INDIGO_TWILIGHT -> floatArrayOf(0.92f, 0.74f, 0.32f)
@@ -1285,84 +1271,86 @@ class FilamentSceneController(
         }
     }
 
-    // --- Medallion Positioning & Collect Burst ---
+    // --- World-Anchored 3D Golden Globes + Thin Connector Lines + Hovering Word Cards ---
 
-    private fun updateMedallionsInRun(dt: Float) {
-        val mainVis = activeMedallionVisual ?: return
-        ensureVisualInScene(mainVis, true)
-
-        val approachProgress = if (isJumping && !jumpCollectedThisArc) {
-            ((jumpTimer / activeJumpDuration) / 0.46f).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        // Magnetic pull + anticipation swell & celebratory spin right as the traveler leaps into the circular medallion!
-        val magnetPull = approachProgress * approachProgress * 0.42f
-        val rawX = if (isJumping && !jumpCollectedThisArc) lockedTargetMedallionX else restingMedallionX
-        val rawY = if (isJumping && !jumpCollectedThisArc) lockedTargetMedallionY else restingMedallionY
-        val rawZ = if (isJumping && !jumpCollectedThisArc) lockedTargetMedallionZ else restingMedallionZ
-
-        val targetX = rawX + (runnerX - rawX) * magnetPull
-        val targetBaseY = rawY + ((runnerY + 1.15f) - rawY) * (magnetPull * 0.65f)
-        val targetZ = rawZ + (runnerZ - rawZ) * (magnetPull * 0.55f)
-
-        val hoverY = targetBaseY + sin(elapsedTimeSec * 2.2f) * 0.055f
-        val gentleTiltDeg = sin(elapsedTimeSec * 1.3f) * 4.0f + approachProgress * 22.0f
-        val isHighArc = rawY > 2.30f
-        val anticipationSwell = 1.0f + 0.14f * sin(approachProgress * PI.toFloat() * 0.5f)
-        val coinScale = (if (isHighArc) 1.36f else 1.25f) * anticipationSwell
-
-        setEntityTransform(mainVis.rootEntity, targetX, hoverY, targetZ, gentleTiltDeg, coinScale)
-        val pulseHalo = (if (isHighArc) 1.50f else 1.28f) + 0.18f * sin(elapsedTimeSec * 3.0f) + approachProgress * 0.65f
-        mainVis.haloMatInstance.setParameter("intensity", pulseHalo)
-        mainVis.frontMatInstance.setParameter("opacity", 1.0f)
-
-        // Sculpted 3D metallic gold coin rim neatly behind our glowing calligraphy disc
-        medallionFrameAsset?.let { frame ->
-            if (!medallionFrameInScene) {
-                scene.addEntities(frame.entities)
-                medallionFrameInScene = true
+    private fun updateWorldGlobesAndCards(dt: Float) {
+        val gPool = globeMeshPool
+        for (slot in 0 until VISIBLE_WORLD_GLOBES) {
+            val seqIdx = nextUncollectedGlobeIdx + slot
+            // If finite run target exists, don't place extra globes past totalTargetCount!
+            val targetLimit = totalTargetCount
+            if (targetLimit != null && seqIdx >= targetLimit) {
+                worldGlobeVisuals[slot]?.let { ensureVisualInScene(it, false) }
+                if (gPool != null && slot < gPool.instances.size && gPool.inScene[slot]) {
+                    scene.removeEntities(gPool.instances[slot].entities)
+                    gPool.inScene[slot] = false
+                }
+                continue
             }
-            setEntityTransform(frame.root, targetX, hoverY, targetZ - 0.03f, gentleTiltDeg, coinScale * 0.88f)
+
+            val gx = globeWorldX(seqIdx)
+            val baseGy = globeWorldY(seqIdx)
+            val gz = globeWorldZ(seqIdx)
+            val hoverY = baseGy + sin(elapsedTimeSec * 2.1f + seqIdx * 1.1f) * 0.045f
+
+            // 1. Place the tiny 3D Polished 24k Golden Globe (`dhikr_medallion.glb`) rotating gently at (gx, hoverY, gz)
+            if (gPool != null && slot < gPool.instances.size) {
+                val inst = gPool.instances[slot]
+                if (!gPool.inScene[slot]) {
+                    scene.addEntities(inst.entities)
+                    gPool.inScene[slot] = true
+                }
+                val spinDeg = (elapsedTimeSec * 42f + seqIdx * 55f) % 360f
+                setEntityTransform(inst.root, gx, hoverY, gz, spinDeg, 1.0f)
+            }
+
+            // 2. Place the Thin Connecting Line + Hovering Solid Arabic/English Card directly above the globe!
+            //    Active front globe (slot == 0) shows full crisp card; upcoming globes down the track show
+            //    gleaming 3D golden globes & blossom their hovering card open smoothly as the runner approaches!
+            val vis = worldGlobeVisuals[slot]
+            if (vis != null) {
+                ensureVisualInScene(vis, true)
+                val distAhead = (runnerZ - gz).coerceAtLeast(0f)
+                val cardOpacity = if (slot == 0) {
+                    1.0f
+                } else {
+                    ((16.5f - distAhead) / 4.2f).coerceIn(0f, 1f)
+                }
+                val cardScale = if (slot == 0) 1.0f else (0.76f + 0.24f * cardOpacity)
+                setEntityTransform(vis.rootEntity, gx, hoverY, gz, 0f, cardScale)
+                vis.frontMatInstance.setParameter("opacity", cardOpacity)
+                vis.stemMatInstance.setParameter("opacity", cardOpacity)
+                val haloFade = (1f - ((distAhead - 30f) / 14f).coerceIn(0f, 1f)).coerceIn(0.32f, 1f)
+                vis.haloMatInstance.setParameter("intensity", (0.78f + 0.14f * sin(elapsedTimeSec * 2.8f + seqIdx)) * haloFade)
+            }
         }
 
-        // Second upcoming distant golden medallion weaving ahead down the vanishing corridor!
-        distantMedallionVisual?.let { distVis ->
-            ensureVisualInScene(distVis, true)
-            val nextX = computeMedallionLaneX(medallionSequenceIdx + 1)
-            val nextBaseY = computeMedallionHeightY(medallionSequenceIdx + 1) + 0.34f
-            val distHoverY = nextBaseY + sin(elapsedTimeSec * 2.2f + 1.4f) * 0.045f
-            setEntityTransform(distVis.rootEntity, nextX, distHoverY, rawZ - 15.0f, 0f, 0.88f)
-            distVis.haloMatInstance.setParameter("intensity", 1.12f)
-            distVis.frontMatInstance.setParameter("opacity", 0.96f)
-        }
-
-        // Multi-layered Satisfying Circular Medallion Hit Celebration:
-        // 1) Ascending luminous coin echo + 2) Expanding 16-point Andalusian golden starburst shockwave ring!
+        // 3. Clean Hit Celebration when the runner strikes a Golden Globe:
+        //    - Tight expanding golden ripple ring at the globe
+        //    - Hovering card & thin stem glide smoothly upward (+0.48m) and dissolve cleanly!
         val burstVis = burstMedallionVisual
         val swVis = shockwaveVisual
         if (burstVis != null) {
             if (burstTimer in 0f..burstDuration) {
                 burstTimer += dt
                 val bt = (burstTimer / burstDuration).coerceIn(0f, 1f)
-                val easeOut = 1f - (1f - bt) * (1f - bt) * (1f - bt)
+                val easeOut = 1f - (1f - bt) * (1f - bt)
                 ensureVisualInScene(burstVis, true)
-                val burstScale = 1.15f + easeOut * 1.10f
                 val alpha = ((1.0f - bt) * (1.0f - bt)).coerceIn(0f, 1f)
-                setEntityTransform(burstVis.rootEntity, burstX, burstY + easeOut * 0.62f, burstZ, bt * 28f, burstScale)
-                burstVis.frontMatInstance.setParameter("opacity", alpha * 0.88f)
-                burstVis.haloMatInstance.setParameter("intensity", alpha * 2.4f)
+                setEntityTransform(burstVis.rootEntity, burstX, burstY + easeOut * 0.48f, burstZ, 0f, 1.0f + easeOut * 0.08f)
+                burstVis.frontMatInstance.setParameter("opacity", alpha * 0.85f)
+                burstVis.stemMatInstance.setParameter("opacity", alpha * 0.70f)
+                burstVis.haloMatInstance.setParameter("intensity", alpha * 1.4f)
 
                 if (swVis != null) {
                     if (!scene.hasEntity(swVis.entity)) scene.addEntity(swVis.entity)
-                    val ringScale = 0.95f + easeOut * 2.95f
+                    val ringScale = 0.45f + easeOut * 1.55f
                     val ringAlpha = (1.0f - bt).coerceIn(0f, 1f)
                     Matrix.setIdentityM(tmpMat, 0)
-                    Matrix.translateM(tmpMat, 0, burstX, burstY, burstZ + 0.06f)
-                    Matrix.rotateM(tmpMat, 0, bt * 54f, 0f, 0f, 1f)
+                    Matrix.translateM(tmpMat, 0, burstX, burstY, burstZ + 0.05f)
                     Matrix.scaleM(tmpMat, 0, ringScale, ringScale, 1f)
                     engine.transformManager.setTransform(engine.transformManager.getInstance(swVis.entity), tmpMat)
-                    swVis.matInstance.setParameter("intensity", 2.35f * ringAlpha * ringAlpha)
+                    swVis.matInstance.setParameter("intensity", 1.85f * ringAlpha * ringAlpha)
                 }
             } else {
                 burstTimer = -1f
@@ -1378,17 +1366,17 @@ class FilamentSceneController(
         if (visible) {
             if (!scene.hasEntity(vis.frontFaceEntity)) {
                 scene.addEntity(vis.frontFaceEntity)
+                scene.addEntity(vis.stemEntity)
                 scene.addEntity(vis.haloEntity)
             }
         } else {
             if (scene.hasEntity(vis.frontFaceEntity)) {
                 scene.removeEntity(vis.frontFaceEntity)
+                scene.removeEntity(vis.stemEntity)
                 scene.removeEntity(vis.haloEntity)
             }
         }
     }
-
-    // --- Visibility Helpers ---
 
     private fun hideAllTrackBays() {
         for (pool in zoneBayPools) {
@@ -1432,13 +1420,18 @@ class FilamentSceneController(
     }
 
     private fun hideMedallionsOnly() {
-        activeMedallionVisual?.let { ensureVisualInScene(it, false) }
-        distantMedallionVisual?.let { ensureVisualInScene(it, false) }
+        for (vis in worldGlobeVisuals) {
+            vis?.let { ensureVisualInScene(it, false) }
+        }
         burstMedallionVisual?.let { ensureVisualInScene(it, false) }
         shockwaveVisual?.let { if (scene.hasEntity(it.entity)) scene.removeEntity(it.entity) }
-        if (medallionFrameInScene) {
-            medallionFrameAsset?.let { scene.removeEntities(it.entities) }
-            medallionFrameInScene = false
+        globeMeshPool?.let { gPool ->
+            for (i in gPool.instances.indices) {
+                if (gPool.inScene[i]) {
+                    scene.removeEntities(gPool.instances[i].entities)
+                    gPool.inScene[i] = false
+                }
+            }
         }
     }
 
@@ -1485,8 +1478,9 @@ class FilamentSceneController(
             domeInScene = false
         }
 
-        activeMedallionVisual?.let { medallionRenderer.destroyMedallionVisual(it) }
-        distantMedallionVisual?.let { medallionRenderer.destroyMedallionVisual(it) }
+        for (vis in worldGlobeVisuals) {
+            vis?.let { medallionRenderer.destroyMedallionVisual(it) }
+        }
         burstMedallionVisual?.let { medallionRenderer.destroyMedallionVisual(it) }
         shockwaveVisual?.let { medallionRenderer.destroyShockwaveVisual(it) }
         medallionRenderer.destroy()
@@ -1501,7 +1495,7 @@ class FilamentSceneController(
         sanctuaryPropPools.values.forEach { assetLoader.destroyAsset(it.primaryAsset) }
         maleTravelerAsset?.let { assetLoader.destroyAsset(it) }
         femaleTravelerAsset?.let { assetLoader.destroyAsset(it) }
-        medallionFrameAsset?.let { assetLoader.destroyAsset(it) }
+        globeMeshPool?.let { assetLoader.destroyAsset(it.primaryAsset) }
 
         resourceLoader.evictResourceData()
         resourceLoader.destroy()

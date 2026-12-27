@@ -1,7 +1,6 @@
 package com.tasbihrun.dhikr.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -29,9 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -51,22 +48,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tasbihrun.dhikr.domain.BeadPosition
-import com.tasbihrun.dhikr.ui.theme.FajrGold
-import com.tasbihrun.dhikr.ui.theme.FajrGoldBorder
+import com.tasbihrun.dhikr.ui.theme.AmberGold
+import com.tasbihrun.dhikr.ui.theme.EmeraldBrand
+import com.tasbihrun.dhikr.ui.theme.EmeraldSoft
 import com.tasbihrun.dhikr.ui.theme.FajrGoldBright
-import com.tasbihrun.dhikr.ui.theme.OasisEmerald
-import com.tasbihrun.dhikr.ui.theme.OasisEmeraldLight
-import com.tasbihrun.dhikr.ui.theme.TravertineIvory
+import com.tasbihrun.dhikr.ui.theme.InkPrimary
+import com.tasbihrun.dhikr.ui.theme.PureCardWhite
+import com.tasbihrun.dhikr.ui.theme.StoneBorder
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Interactive 3-Beat Visual Guided First Run Coach floating non-intrusively over live gameplay.
- * Teaches purely through animated luminous gesture cues (zero text overload, zero blocking modals!):
- * - Beat 1 (beadCount == 0): Animated luminous ghost-thumb gliding UP the actual tasbih bead cord.
- * - Beat 2 (beadCount in 1..2 & !hasSwipedLane): Animated horizontal glowing wave teaching 3-lane weaving.
- * - Beat 3 (after lane swipe or beadCount == 3): Brief 3.4s serene highlight of Hadith & zero-fail pace, then completes!
+ * Clean, High-Contrast Solid Visual Guided First Run Coach:
+ * - Zero muddy transparency; crisp solid warm-white chips + animated gesture guide!
+ * - Teaches that sliding the bead faster makes the runner sprint faster toward the next golden globe!
  */
 @Composable
 fun GuidedFirstRunCoach(
@@ -87,7 +83,7 @@ fun GuidedFirstRunCoach(
 
     LaunchedEffect(beat) {
         if (beat == 3) {
-            delay(3600L)
+            delay(3200L)
             onTourComplete()
         }
     }
@@ -96,14 +92,8 @@ fun GuidedFirstRunCoach(
     val animPhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1450, easing = LinearEasing), RepeatMode.Restart),
         label = "tourPhase"
-    )
-    val softPulse by infinite.animateFloat(
-        initialValue = 0.75f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "tourPulse"
     )
 
     Box(
@@ -112,11 +102,11 @@ fun GuidedFirstRunCoach(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // BEAT 1: Animated Ghost-Thumb Gliding Upward right beside the actual Tasbih Bead Cord!
+        // BEAT 1: Solid crisp callout + animated upward thumb trail on the bead cord
         AnimatedVisibility(
             visible = beat == 1,
-            enter = fadeIn(tween(280)),
-            exit = fadeOut(tween(240)),
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier
                 .align(
                     when (beadPosition) {
@@ -125,26 +115,24 @@ fun GuidedFirstRunCoach(
                         BeadPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
                     }
                 )
-                .padding(horizontal = 18.dp, vertical = 20.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xD9101935),
-                    border = BorderStroke(1.dp, FajrGoldBright.copy(alpha = softPulse))
+                    color = PureCardWhite,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.2.dp, AmberGold)
                 ) {
                     Text(
-                        text = "Slide or tap bead ↑",
-                        color = FajrGoldBright,
+                        text = "Slide bead up ↑ (fast = sprint)",
+                        color = InkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
 
-                // Non-touch-intercepting animated luminous thumb trail right over the cord!
                 Canvas(
                     modifier = Modifier
                         .width(96.dp)
@@ -157,7 +145,6 @@ fun GuidedFirstRunCoach(
                     val curY = startY + (endY - startY) * t
                     val alpha = sin(t * PI.toFloat()).coerceIn(0f, 1f)
 
-                    // Luminous trailing comet line
                     drawLine(
                         brush = Brush.verticalGradient(
                             colors = listOf(
@@ -165,39 +152,33 @@ fun GuidedFirstRunCoach(
                                 Color.Transparent
                             ),
                             startY = curY,
-                            endY = (curY + 56.dp.toPx()).coerceAtMost(size.height)
+                            endY = (curY + 52.dp.toPx()).coerceAtMost(size.height)
                         ),
                         start = Offset(cx, curY),
-                        end = Offset(cx, (curY + 56.dp.toPx()).coerceAtMost(size.height)),
+                        end = Offset(cx, (curY + 52.dp.toPx()).coerceAtMost(size.height)),
                         strokeWidth = 4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
 
-                    // Glowing ghost-thumb ring
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.90f * alpha),
-                        radius = 14.dp.toPx(),
+                        color = Color.White.copy(alpha = 0.92f * alpha),
+                        radius = 13.dp.toPx(),
                         center = Offset(cx, curY),
                         style = Stroke(width = 2.4.dp.toPx())
-                    )
-                    drawCircle(
-                        color = FajrGoldBright.copy(alpha = 0.45f * alpha),
-                        radius = 9.dp.toPx(),
-                        center = Offset(cx, curY)
                     )
                 }
             }
         }
 
-        // BEAT 2: Animated Horizontal Glowing Arc on the foreground marble lanes (never overlapping the runner or medallion!)
+        // BEAT 2: Horizontal lane-weave cue placed cleanly on lower walkway
         AnimatedVisibility(
             visible = beat == 2,
-            enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.92f),
-            exit = fadeOut(tween(240)) + scaleOut(targetScale = 0.94f),
+            enter = fadeIn(tween(260)) + scaleIn(initialScale = 0.94f),
+            exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.96f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    bottom = 52.dp,
+                    bottom = 48.dp,
                     start = if (beadPosition == BeadPosition.BOTTOM_LEFT) 88.dp else 12.dp,
                     end = if (beadPosition == BeadPosition.BOTTOM_RIGHT) 88.dp else 12.dp
                 )
@@ -205,41 +186,30 @@ fun GuidedFirstRunCoach(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(
                     modifier = Modifier
-                        .width(180.dp)
-                        .height(54.dp)
+                        .width(160.dp)
+                        .height(44.dp)
                 ) {
-                    val cy = size.height * 0.55f
-                    val leftX = 24.dp.toPx()
-                    val rightX = size.width - 24.dp.toPx()
+                    val cy = size.height * 0.58f
+                    val leftX = 20.dp.toPx()
+                    val rightX = size.width - 20.dp.toPx()
                     val arcPath = Path().apply {
                         moveTo(leftX, cy)
-                        quadraticTo(size.width * 0.5f, cy - 18.dp.toPx(), rightX, cy)
+                        quadraticTo(size.width * 0.5f, cy - 14.dp.toPx(), rightX, cy)
                     }
                     drawPath(
                         path = arcPath,
-                        color = FajrGold.copy(alpha = 0.40f),
-                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        color = Color.White.copy(alpha = 0.55f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                     )
 
-                    // Sweeping luminous finger orb gliding smoothly left <-> right along the arc
-                    val wave = (sin(animPhase * 2f * PI.toFloat()) * 0.5f + 0.5f)
-                    val u = wave
-                    val oneMinus = 1f - u
-                    val px = oneMinus * oneMinus * leftX + 2f * oneMinus * u * (size.width * 0.5f) + u * u * rightX
-                    val py = oneMinus * oneMinus * cy + 2f * oneMinus * u * (cy - 18.dp.toPx()) + u * u * cy
+                    val u = (sin(animPhase * 2f * PI.toFloat()) * 0.5f + 0.5f)
+                    val om = 1f - u
+                    val px = om * om * leftX + 2f * om * u * (size.width * 0.5f) + u * u * rightX
+                    val py = om * om * cy + 2f * om * u * (cy - 14.dp.toPx()) + u * u * cy
 
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(FajrGoldBright, Color.Transparent),
-                            center = Offset(px, py),
-                            radius = 20.dp.toPx()
-                        ),
-                        radius = 20.dp.toPx(),
-                        center = Offset(px, py)
-                    )
                     drawCircle(
                         color = Color.White,
-                        radius = 9.dp.toPx(),
+                        radius = 8.dp.toPx(),
                         center = Offset(px, py),
                         style = Stroke(2.2.dp.toPx())
                     )
@@ -247,18 +217,19 @@ fun GuidedFirstRunCoach(
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xD9101935),
-                    border = BorderStroke(1.dp, OasisEmeraldLight.copy(alpha = 0.78f))
+                    color = PureCardWhite,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, StoneBorder)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
-                        Icon(Icons.Rounded.Swipe, null, tint = OasisEmeraldLight, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Swipe, null, tint = EmeraldBrand, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Swipe ↔ to weave lanes",
-                            color = TravertineIvory,
+                            text = "Swipe left or right to switch lanes",
+                            color = InkPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -267,19 +238,20 @@ fun GuidedFirstRunCoach(
             }
         }
 
-        // BEAT 3: Brief Celebratory Completion Pill ("Zero fail · Tap Hadith anytime")
+        // BEAT 3: Brief solid confirmation pill
         AnimatedVisibility(
             visible = beat == 3,
-            enter = fadeIn(tween(300)) + scaleIn(initialScale = 0.92f),
-            exit = fadeOut(tween(360)),
+            enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f),
+            exit = fadeOut(tween(300)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 126.dp)
+                .padding(top = 84.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xE6132040),
-                border = BorderStroke(1.dp, FajrGoldBright.copy(alpha = 0.85f)),
+                color = PureCardWhite,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, EmeraldBrand),
                 modifier = Modifier.clickable { onTourComplete() }
             ) {
                 Row(
@@ -287,21 +259,20 @@ fun GuidedFirstRunCoach(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = FajrGoldBright, modifier = Modifier.size(15.dp))
                     Text(
-                        text = "You’re in flow · Tap Hadith anytime",
-                        color = TravertineIvory,
+                        text = "Great! Move at your own pace — you can never lose",
+                        color = InkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = OasisEmerald.copy(alpha = 0.55f)
+                        color = EmeraldSoft
                     ) {
                         Icon(
                             Icons.Rounded.Check,
-                            contentDescription = "Dismiss Tour",
-                            tint = OasisEmeraldLight,
+                            contentDescription = "Done",
+                            tint = EmeraldBrand,
                             modifier = Modifier
                                 .padding(3.dp)
                                 .size(13.dp)

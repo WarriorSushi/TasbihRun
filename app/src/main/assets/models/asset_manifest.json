@@ -1,9 +1,10 @@
 {
   "dhikr_medallion.glb": {
-    "bytes": 7104,
-    "meshes": 1,
+    "bytes": 27068,
+    "meshes": 3,
     "skins": 0,
     "materials": [
+      "GlobeEquatorialTrim",
       "MedallionGoldFrame"
     ],
     "animations": []
@@ -82,8 +83,8 @@
     "animations": []
   },
   "sanctuary_oasis_courtyard.glb": {
-    "bytes": 933864,
-    "meshes": 257,
+    "bytes": 927592,
+    "meshes": 253,
     "skins": 0,
     "materials": [
       "MarbleStarFloor",
@@ -91,8 +92,7 @@
       "MarbleDiamondFloor",
       "PoolBasinDark",
       "MarbleIvoryFloor",
-      "DesertSandDune",
-      "FountainWater"
+      "DesertSandDune"
     ],
     "animations": []
   },
